@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<!-- 사진·영상이 있는 버킷 주소(…/storage/v1/object/public/strips/). 비어 있으면 이 페이지가 그 버킷 안 viewer/ 에 있다고 보고 제 주소에서 셈. scripts/deploy-viewer.mjs 가 채운다 -->
+<meta name="media-base" content="https://cqdgmkkdaijyhjiiuqru.supabase.co/storage/v1/object/public/strips/">
+<title>남부네컷 · 사진 받기</title>
+<style>
+  /* 손님 휴대폰에서 여는 받기 페이지. 외부 글꼴·스크립트 없이 이 파일 하나로 돈다. 색은 테마 F 「마라나타」 */
+  :root { --bg: #16234a; --bg2: #26366a; --fg: #f4ebd7; --gold: #f3dda4; --gold2: #c99a4c; --mute: #a9b3cf; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg);
+    font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
+  body { background: linear-gradient(var(--bg), var(--bg2) 55%, var(--bg)); min-height: 100vh; }
+  main { max-width: 520px; margin: 0 auto; padding: max(20px, env(safe-area-inset-top)) 16px 40px; display: grid; gap: 18px; }
+  header { text-align: center; display: grid; gap: 4px; }
+  header b { font-size: 22px; letter-spacing: .02em; }
+  header span { color: var(--mute); font-size: 14px; }
+  .card { background: rgba(0,0,0,.18); border: 1px solid rgba(215,174,98,.45); border-radius: 12px; padding: 14px; display: grid; gap: 12px; }
+  .card h2 { margin: 0; font-size: 17px; color: var(--gold); }
+  img, video { width: 100%; height: auto; display: block; border-radius: 6px; background: #0b1430; }
+  .hint { margin: 0; color: var(--mute); font-size: 14px; line-height: 1.5; }
+  button { appearance: none; border: 0; border-radius: 10px; padding: 14px 16px; font: inherit; font-size: 17px; font-weight: 700;
+    color: var(--bg); background: linear-gradient(var(--gold), var(--gold2)); }
+  button[disabled] { opacity: .5; }
+  .wait { color: var(--mute); font-size: 15px; text-align: center; padding: 18px 0; }
+  .err { color: #ffd2c2; text-align: center; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header><b>남부네컷</b><span>2026 성도 교제의 날 · 청주남부교회</span></header>
+
+  <p class="err" id="bad" hidden>주소가 올바르지 않아요. 부스의 QR을 다시 찍어 주세요.</p>
+
+  <section class="card" id="photoCard" hidden>
+    <h2>사진</h2>
+    <img id="photo" alt="네컷 사진">
+    <button type="button" id="savePhoto">사진 저장하기</button>
+    <p class="hint">버튼이 안 되면 사진을 길게 눌러 「사진 앱에 저장」을 고르세요.</p>
+  </section>
+
+  <section class="card" id="clipCard" hidden>
+    <h2>빠른 영상</h2>
+    <p class="wait" id="clipWait">영상을 만들고 있어요… (몇 초 걸려요)</p>
+    <video id="clip" playsinline muted loop autoplay controls hidden></video>
+    <button type="button" id="saveClip" hidden>영상 저장하기</button>
+    <p class="hint" id="clipHint" hidden>버튼이 안 되면 영상 오른쪽 아래 메뉴나 공유 단추에서 「비디오 저장」을 고르세요.</p>
+  </section>
+</main>
+<script>
+(() => {
+  // 주소: <받기 페이지>#<연도>/<yyyymmdd>/<id 26자>  — 버킷의 사진(.jpg)과 영상(.mp4/.webm)을 보여 준다
+  const m = /^#?(20\d\d\/\d{8}\/[a-z2-7]{26})$/.exec(decodeURIComponent(location.hash));
+  if (!m) { document.getElementById("bad").hidden = false; return; }
+  const fixed = (document.querySelector('meta[name="media-base"]')?.content || "").trim();
+  const base = /^https:\/\/[^/]+\/.+\/$/.test(fixed) ? fixed : location.href.split("#")[0].replace(/viewer\/[^/]*$/, "");
+  const key = m[1];
+  const photoUrl = base + key + ".jpg";
+  const $ = (id) => document.getElementById(id);
+
+  $("photoCard").hidden = false;
+  $("photo").src = photoUrl;
+
+  async function share(url, name, type) {
+    try {
+      const r = await fetch(url);
+      const blob = await r.blob();
+      const file = new File([blob], name, { type: blob.type || type });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file] });
+        return;
+      }
+    } catch (e) {
+      if (e && e.name === "AbortError") return;
+    }
+    // 공유가 안 되면 파일을 그대로 연다(길게 눌러 저장)
+    location.href = url;
+  }
+  $("savePhoto").onclick = () => share(photoUrl, "namboo-4cut.jpg", "image/jpeg");
+
+  // 영상은 사진보다 몇 초 늦게 올라온다. mp4 → webm 순으로 2초마다 최대 90초 찾아본다
+  $("clipCard").hidden = false;
+  const tries = [base + key + ".mp4", base + key + ".webm"];
+  const until = Date.now() + 90000;
+  async function look() {
+    for (const url of tries) {
+      try {
+        const r = await fetch(url, { method: "HEAD", cache: "no-store" });
+        if (r.ok) return show(url);
+      } catch (e) {}
+    }
+    if (Date.now() < until) setTimeout(look, 2000);
+    else $("clipWait").textContent = "영상은 준비되지 않았어요. 사진은 위에서 저장할 수 있어요.";
+  }
+  function show(url) {
+    $("clipWait").hidden = true;
+    const v = $("clip");
+    v.src = url; v.hidden = false;
+    v.play().catch(() => {});
+    $("saveClip").hidden = false; $("clipHint").hidden = false;
+    $("saveClip").onclick = () => share(url, url.endsWith(".mp4") ? "namboo-4cut.mp4" : "namboo-4cut.webm", "video/mp4");
+  }
+  look();
+})();
+</script>
+</body>
+</html>
