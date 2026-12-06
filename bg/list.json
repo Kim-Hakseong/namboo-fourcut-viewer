@@ -1,0 +1,62 @@
+[
+  {
+    "id": "gingham-pink",
+    "name": "분홍 체크",
+    "mode": "tile",
+    "file": "gingham-pink.jpg"
+  },
+  {
+    "id": "gingham-blue",
+    "name": "하늘 체크",
+    "mode": "tile",
+    "file": "gingham-blue.jpg"
+  },
+  {
+    "id": "dots-cream",
+    "name": "물방울",
+    "mode": "tile",
+    "file": "dots-cream.jpg"
+  },
+  {
+    "id": "waves",
+    "name": "물결",
+    "mode": "tile",
+    "file": "waves.jpg"
+  },
+  {
+    "id": "checker",
+    "name": "체커보드",
+    "mode": "tile",
+    "file": "checker.jpg"
+  },
+  {
+    "id": "hearts",
+    "name": "하트",
+    "mode": "tile",
+    "file": "hearts.jpg"
+  },
+  {
+    "id": "stars-night",
+    "name": "별밤",
+    "mode": "tile",
+    "file": "stars-night.jpg"
+  },
+  {
+    "id": "clouds",
+    "name": "구름 하늘",
+    "mode": "cover",
+    "file": "clouds.jpg"
+  },
+  {
+    "id": "aurora",
+    "name": "오로라",
+    "mode": "cover",
+    "file": "aurora.jpg"
+  },
+  {
+    "id": "sunset",
+    "name": "노을",
+    "mode": "cover",
+    "file": "sunset.jpg"
+  }
+]
