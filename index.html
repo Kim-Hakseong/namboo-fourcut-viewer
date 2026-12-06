@@ -47,8 +47,10 @@
     <img id="photo" alt="네컷 사진">
     <canvas id="tinted" hidden></canvas>
     <div class="bgs" id="bgs" hidden>
-      <p class="bgs-title">배경 색 바꾸기</p>
+      <p class="bgs-title">배경 바꾸기 — 색</p>
       <div class="chips" id="chips"></div>
+      <p class="bgs-title" id="patternsTitle" hidden>무늬</p>
+      <div class="chips" id="patterns"></div>
       <p class="hint" id="bgBusy" hidden>바꾸는 중…</p>
     </div>
     <button type="button" id="savePhoto">사진 저장하기</button>
@@ -175,56 +177,105 @@
       buildChips();
     } catch (e) {}
   }
-  function buildChips() {
+  // 무늬 배경(scripts/make-viewer-backdrops.py 가 그려 이 페이지 옆 bg/ 에 둔다). 못 읽으면 단색만
+  let PATTERNS = [];
+  async function loadPatterns() {
+    try {
+      const r = await fetch("bg/list.json", { cache: "no-store" });
+      if (r.ok) PATTERNS = await r.json();
+    } catch (e) {}
+  }
+  function chip(box, label, styleBg, data, onClick) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip";
+    b.title = label;
+    b.setAttribute("aria-label", label);
+    b.dataset.color = label;
+    b.style.background = styleBg;
+    b.setAttribute("aria-pressed", "false");
+    b.onclick = () => { press(b); onClick(); };
+    box.appendChild(b);
+    return b;
+  }
+  function press(btn) {
+    for (const b of document.querySelectorAll("#bgs .chip")) b.setAttribute("aria-pressed", String(b === btn));
+  }
+  async function buildChips() {
     const box = $("chips");
     COLORS.forEach(([name, col], i) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "chip";
-      b.title = name;
-      b.setAttribute("aria-label", name);
-      b.dataset.color = name;
-      b.style.background = col ? `rgb(${col[0]},${col[1]},${col[2]})` : "linear-gradient(135deg,#ddd,#999)";
-      b.setAttribute("aria-pressed", i === 0 ? "true" : "false");
-      b.onclick = () => pick(i);
-      box.appendChild(b);
+      const b = chip(box, name, col ? `rgb(${col[0]},${col[1]},${col[2]})` : "linear-gradient(135deg,#ddd,#999)", null,
+        () => col ? paint({ color: col }) : original());
+      if (i === 0) b.setAttribute("aria-pressed", "true");
     });
+    await loadPatterns();
+    if (PATTERNS.length) {
+      $("patternsTitle").hidden = false;
+      for (const p of PATTERNS)
+        chip($("patterns"), p.name, `center / cover url("bg/${p.file}")`, null, () => paint({ pattern: p }));
+    }
     $("bgs").hidden = false;
   }
-  function pick(i) {
-    for (const b of $("chips").children) b.setAttribute("aria-pressed", String(b === $("chips").children[i]));
-    const col = COLORS[i][1];
-    if (!col) {
-      tintedBlob = null;
-      $("tinted").hidden = true;
-      $("photo").hidden = false;
+  function original() {
+    tintedBlob = null;
+    $("tinted").hidden = true;
+    $("photo").hidden = false;
+  }
+  // 새 배경 그림(사진 크기)을 만든다: 단색이면 null(화소마다 색을 바로 쓴다), 무늬면 캔버스 화소
+  async function backdropPixels(pat, w, h) {
+    const im = await loadImg("bg/" + pat.file);
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const x = c.getContext("2d", { willReadFrequently: true });
+    if (pat.mode === "tile") {
+      // 사진 너비의 1/3 크기 타일을 이어 깐다
+      const t = Math.max(8, Math.round(w / 3));
+      const tc = document.createElement("canvas");
+      tc.width = t; tc.height = t;
+      tc.getContext("2d").drawImage(im, 0, 0, t, t);
+      x.fillStyle = x.createPattern(tc, "repeat");
+      x.fillRect(0, 0, w, h);
+    } else {
+      const k = Math.max(w / im.naturalWidth, h / im.naturalHeight);
+      const dw = im.naturalWidth * k, dh = im.naturalHeight * k;
+      x.drawImage(im, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    }
+    return x.getImageData(0, 0, w, h).data;
+  }
+  async function paint(choice) {
+    $("bgBusy").hidden = false;
+    await new Promise((r) => setTimeout(r, 30));
+    const { w, h, rgb, m, L0 } = src;
+    let bg = null;
+    try {
+      if (choice.pattern) bg = await backdropPixels(choice.pattern, w, h);
+    } catch (e) {
+      $("bgBusy").hidden = true;
       return;
     }
-    $("bgBusy").hidden = false;
-    setTimeout(() => {
-      const { w, h, rgb, m, L0 } = src;
-      const c = $("tinted");
-      c.width = w; c.height = h;
-      const x = c.getContext("2d");
-      const out = x.createImageData(w, h);
-      const d = out.data;
-      for (let p = 0; p < w * h; p++) {
-        const o = p * 4;
-        const r = rgb[o], g = rgb[o + 1], b = rgb[o + 2];
-        const a = m[p] / 255;
-        // 배경천 명암: 그 화소 밝기 / 기준 밝기 (0.55~1.25 안으로)
-        let s = (r * 0.299 + g * 0.587 + b * 0.114) / L0;
-        s = s < 0.55 ? 0.55 : s > 1.25 ? 1.25 : s;
-        d[o] = r * a + col[0] * s * (1 - a);
-        d[o + 1] = g * a + col[1] * s * (1 - a);
-        d[o + 2] = b * a + col[2] * s * (1 - a);
-        d[o + 3] = 255;
-      }
-      x.putImageData(out, 0, 0);
-      $("photo").hidden = true;
-      c.hidden = false;
-      c.toBlob((bl) => { tintedBlob = bl; $("bgBusy").hidden = true; }, "image/jpeg", 0.92);
-    }, 30);
+    const col = choice.color;
+    const c = $("tinted");
+    c.width = w; c.height = h;
+    const x = c.getContext("2d");
+    const out = x.createImageData(w, h);
+    const d = out.data;
+    for (let p = 0; p < w * h; p++) {
+      const o = p * 4;
+      const r = rgb[o], g = rgb[o + 1], b = rgb[o + 2];
+      const a = m[p] / 255;
+      // 배경천 명암(조명·그림자): 그 화소 밝기 / 기준 밝기 (0.55~1.25 안으로) — 새 배경에 곱한다
+      let s = (r * 0.299 + g * 0.587 + b * 0.114) / L0;
+      s = s < 0.55 ? 0.55 : s > 1.25 ? 1.25 : s;
+      const br = bg ? bg[o] : col[0], bgc = bg ? bg[o + 1] : col[1], bb = bg ? bg[o + 2] : col[2];
+      d[o] = r * a + br * s * (1 - a);
+      d[o + 1] = g * a + bgc * s * (1 - a);
+      d[o + 2] = b * a + bb * s * (1 - a);
+      d[o + 3] = 255;
+    }
+    x.putImageData(out, 0, 0);
+    $("photo").hidden = true;
+    c.hidden = false;
+    c.toBlob((bl) => { tintedBlob = bl; $("bgBusy").hidden = true; }, "image/jpeg", 0.92);
   }
   lookMatte();
 
