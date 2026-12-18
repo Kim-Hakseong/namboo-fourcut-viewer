@@ -173,9 +173,68 @@
       if (n < 1000) return; // 바꿀 배경이 거의 없다
       let acc = 0, L0 = 200;
       for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= n / 2) { L0 = Math.max(40, v); break; } }
-      src = { w, h, rgb, m, L0 };
+      src = { w, h, rgb, m, L0, wall: wallField(rgb, m, w, h) };
       buildChips();
     } catch (e) {}
+  }
+  // 배경천 색을 자리마다 어림한다(가장자리 화소에서 옛 배경색을 빼는 데 쓴다): 매트가 확실한 배경(< 8)인 화소만 8×8 칸에 평균해
+  // 두고, 비어 있는 칸(사람이 덮은 곳)은 이웃에서 번져 채운 칸 그림. 배경천이 거의 없으면 전체 평균 한 색
+  const WB = 8;
+  function wallField(rgb, m, w, h) {
+    const bw = Math.ceil(w / WB), bh = Math.ceil(h / WB);
+    const sum = new Float32Array(bw * bh * 3), cnt = new Float32Array(bw * bh);
+    for (let y = 0; y < h; y++) {
+      const brow = ((y / WB) | 0) * bw;
+      for (let x = 0; x < w; x++) {
+        const p = y * w + x;
+        if (m[p] >= 8) continue;
+        const b = brow + ((x / WB) | 0), o = p * 4;
+        sum[b * 3] += rgb[o]; sum[b * 3 + 1] += rgb[o + 1]; sum[b * 3 + 2] += rgb[o + 2];
+        cnt[b]++;
+      }
+    }
+    let tr = 0, tg = 0, tb = 0, tn = 0;
+    for (let b = 0; b < bw * bh; b++) { tr += sum[b * 3]; tg += sum[b * 3 + 1]; tb += sum[b * 3 + 2]; tn += cnt[b]; }
+    const mean = tn > 0 ? [tr / tn, tg / tn, tb / tn] : [200, 200, 200];
+    const field = new Float32Array(bw * bh * 3);
+    const ok = new Uint8Array(bw * bh);
+    for (let b = 0; b < bw * bh; b++) {
+      if (cnt[b] >= 6) { ok[b] = 1; for (let c = 0; c < 3; c++) field[b * 3 + c] = sum[b * 3 + c] / cnt[b]; }
+    }
+    // 빈 칸: 이웃 칸(8방향) 중 채워진 것의 평균으로 한 겹씩 채운다
+    for (let it = 0; it < 400; it++) {
+      const next = [];
+      for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) {
+        const b = by * bw + bx;
+        if (ok[b]) continue;
+        let r = 0, g = 0, bl = 0, n = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const yy = by + dy, xx = bx + dx;
+          if (yy < 0 || yy >= bh || xx < 0 || xx >= bw) continue;
+          const q = yy * bw + xx;
+          if (!ok[q]) continue;
+          r += field[q * 3]; g += field[q * 3 + 1]; bl += field[q * 3 + 2]; n++;
+        }
+        if (n) next.push(b, r / n, g / n, bl / n);
+      }
+      if (!next.length) break;
+      for (let i = 0; i < next.length; i += 4) {
+        const b = next[i];
+        field[b * 3] = next[i + 1]; field[b * 3 + 1] = next[i + 2]; field[b * 3 + 2] = next[i + 3]; ok[b] = 1;
+      }
+    }
+    for (let b = 0; b < bw * bh; b++) if (!ok[b]) { field[b * 3] = mean[0]; field[b * 3 + 1] = mean[1]; field[b * 3 + 2] = mean[2]; }
+    return { bw, bh, field };
+  }
+  // 칸 그림의 쌍선형 값(x, y 는 사진 화소). out 에 r,g,b
+  function wallAt(wf, x, y, out) {
+    const u = Math.max(0, Math.min(wf.bw - 1, (x + 0.5) / WB - 0.5)), v = Math.max(0, Math.min(wf.bh - 1, (y + 0.5) / WB - 0.5));
+    const x0 = u | 0, y0 = v | 0, x1 = Math.min(wf.bw - 1, x0 + 1), y1 = Math.min(wf.bh - 1, y0 + 1);
+    const fx = u - x0, fy = v - y0, f = wf.field, bw = wf.bw;
+    for (let c = 0; c < 3; c++) {
+      out[c] = (f[(y0 * bw + x0) * 3 + c] * (1 - fx) + f[(y0 * bw + x1) * 3 + c] * fx) * (1 - fy)
+        + (f[(y1 * bw + x0) * 3 + c] * (1 - fx) + f[(y1 * bw + x1) * 3 + c] * fx) * fy;
+    }
   }
   // 무늬 배경(scripts/make-viewer-backdrops.py 가 그려 이 페이지 옆 bg/ 에 둔다). 못 읽으면 단색만
   let PATTERNS = [];
@@ -245,7 +304,7 @@
   async function paint(choice) {
     $("bgBusy").hidden = false;
     await new Promise((r) => setTimeout(r, 30));
-    const { w, h, rgb, m, L0 } = src;
+    const { w, h, rgb, m, L0, wall } = src;
     let bg = null;
     try {
       if (choice.pattern) bg = await backdropPixels(choice.pattern, w, h);
@@ -259,18 +318,31 @@
     const x = c.getContext("2d");
     const out = x.createImageData(w, h);
     const d = out.data;
+    const wc = [0, 0, 0];
     for (let p = 0; p < w * h; p++) {
       const o = p * 4;
       const r = rgb[o], g = rgb[o + 1], b = rgb[o + 2];
       const a = m[p] / 255;
-      // 배경천 명암(조명·그림자): 그 화소 밝기 / 기준 밝기 (0.55~1.25 안으로) — 새 배경에 곱한다
-      let s = (r * 0.299 + g * 0.587 + b * 0.114) / L0;
+      d[o + 3] = 255;
+      if (a >= 0.996) { d[o] = r; d[o + 1] = g; d[o + 2] = b; continue; }
+      wallAt(wall, p % w, (p / w) | 0, wc);
+      // 배경천 명암(조명·그림자): 배경 쪽이 큰 화소는 그 화소 밝기, 사람 쪽이 큰 화소는 주변 배경천 밝기 / 기준 밝기 (0.55~1.25 안으로)
+      const lp = r * 0.299 + g * 0.587 + b * 0.114;
+      const lw = wc[0] * 0.299 + wc[1] * 0.587 + wc[2] * 0.114;
+      let s = (a * lw + (1 - a) * lp) / L0;
       s = s < 0.55 ? 0.55 : s > 1.25 ? 1.25 : s;
       const br = bg ? bg[o] : col[0], bgc = bg ? bg[o + 1] : col[1], bb = bg ? bg[o + 2] : col[2];
-      d[o] = r * a + br * s * (1 - a);
-      d[o + 1] = g * a + bgc * s * (1 - a);
-      d[o + 2] = b * a + bb * s * (1 - a);
-      d[o + 3] = 255;
+      // 가장자리 화소는 옛 배경천 색이 섞여 있다: 사람 색 F = (화소 − (1−a)·배경천) / a 로 걷어 낸 뒤 새 배경과 섞는다.
+      // a 가 작을수록 나눗셈이 잡음을 키우므로 a 0.1~0.3 에서 서서히 쓴다(a=0 이면 새 배경 그대로)
+      const t = a <= 0.1 ? 0 : a >= 0.3 ? 1 : (a - 0.1) / 0.2;
+      const ia = 1 - a;
+      let fr = (r - ia * wc[0]) / a, fg = (g - ia * wc[1]) / a, fb = (b - ia * wc[2]) / a;
+      fr = fr < 0 ? 0 : fr > 255 ? 255 : fr; fg = fg < 0 ? 0 : fg > 255 ? 255 : fg; fb = fb < 0 ? 0 : fb > 255 ? 255 : fb;
+      if (a <= 0) { fr = r; fg = g; fb = b; }
+      fr = r + (fr - r) * t; fg = g + (fg - g) * t; fb = b + (fb - b) * t;
+      d[o] = fr * a + br * s * ia;
+      d[o + 1] = fg * a + bgc * s * ia;
+      d[o + 2] = fb * a + bb * s * ia;
     }
     x.putImageData(out, 0, 0);
     $("photo").hidden = true;
