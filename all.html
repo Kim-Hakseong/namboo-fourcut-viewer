@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<!-- 사진·영상이 있는 버킷 주소(…/storage/v1/object/public/strips/), Supabase 주소와 공개(publishable) 키. scripts/deploy-viewer.mjs 가 채운다.
+     공개 키는 앱에도 들어 있는 값이다(올리기만 가능). 목록은 접속 코드를 아는 사람에게만 list_strips 함수가 돌려준다(supabase/003_gallery.sql) -->
+<meta name="media-base" content="https://cqdgmkkdaijyhjiiuqru.supabase.co/storage/v1/object/public/strips/">
+<meta name="supabase-url" content="https://cqdgmkkdaijyhjiiuqru.supabase.co">
+<meta name="supabase-key" content="sb_publishable_RcZsnmO8SO2PPs0X4cDe-g_SF1gGms-">
+<title>남부네컷 · 전체 보기</title>
+<style>
+  /* 운영자·진행자용 전체 보기. 외부 글꼴·스크립트 없이 이 파일 하나로 돈다. 색은 받기 페이지와 같은 「마라나타」 */
+  :root { --bg: #16234a; --bg2: #26366a; --fg: #f4ebd7; --gold: #f3dda4; --gold2: #c99a4c; --mute: #a9b3cf; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg);
+    font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
+  body { background: linear-gradient(var(--bg), var(--bg2) 55%, var(--bg)); min-height: 100vh; }
+  main { max-width: 760px; margin: 0 auto; padding: max(16px, env(safe-area-inset-top)) 12px 60px; display: grid; gap: 14px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  header b { font-size: 22px; }
+  header span { color: var(--mute); font-size: 15px; }
+  button { appearance: none; border: 0; border-radius: 10px; padding: 12px 16px; font: inherit; font-size: 17px; font-weight: 700;
+    color: var(--bg); background: linear-gradient(var(--gold), var(--gold2)); }
+  button.ghost { background: rgba(255,255,255,.12); color: var(--fg); }
+  button[disabled] { opacity: .5; }
+  .days { display: flex; gap: 8px; flex-wrap: wrap; }
+  .days button { padding: 8px 14px; font-size: 15px; }
+  .days button[aria-pressed="false"] { background: rgba(255,255,255,.12); color: var(--fg); }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  @media (min-width: 560px) { .grid { grid-template-columns: repeat(3, 1fr); } }
+  .item { position: relative; padding: 0; border-radius: 8px; overflow: hidden; background: #0b1430; aspect-ratio: 1 / 3; }
+  .item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .item .tag { position: absolute; left: 6px; bottom: 6px; padding: 3px 8px; border-radius: 999px; font-size: 13px;
+    background: rgba(0,0,0,.65); color: var(--fg); }
+  .item .vid { position: absolute; right: 6px; top: 6px; padding: 3px 8px; border-radius: 999px; font-size: 13px;
+    background: rgba(243,221,164,.92); color: var(--bg); }
+  .note { color: var(--mute); text-align: center; padding: 24px 0; line-height: 1.6; }
+  .err { color: #ffd2c2; }
+  form { display: grid; gap: 10px; max-width: 360px; margin: 40px auto; }
+  input { font: inherit; font-size: 18px; padding: 12px; border-radius: 10px; border: 2px solid var(--gold2); background: #0b1430; color: var(--fg); }
+  .sheet { position: fixed; inset: 0; z-index: 10; overflow-y: auto; background: var(--bg);
+    padding: max(14px, env(safe-area-inset-top)) 12px 40px; }
+  .sheet .in { max-width: 520px; margin: 0 auto; display: grid; gap: 12px; }
+  .sheet img, .sheet video { width: 100%; height: auto; display: block; border-radius: 8px; background: #0b1430; }
+  .sheet h2 { margin: 6px 0 0; font-size: 17px; color: var(--gold); }
+  .row { display: grid; gap: 8px; }
+  .msg { min-height: 22px; color: var(--mute); font-size: 14px; text-align: center; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header><b>남부네컷 · 전체 보기</b><span id="count"></span></header>
+
+  <form id="codeForm" hidden>
+    <p class="note">접속 코드를 넣어 주세요.<br>(부스 운영자 메뉴의 「전체 사진·영상 보기」 QR로 들어오면 자동으로 들어옵니다)</p>
+    <input id="code" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="접속 코드">
+    <button type="submit">들어가기</button>
+  </form>
+
+  <p class="note err" id="problem" hidden></p>
+
+  <section id="list" hidden>
+    <div class="days" id="days"></div>
+    <div class="grid" id="grid"></div>
+    <p class="note" id="empty" hidden>아직 올라온 사진이 없어요.<br>(계속 비어 있으면 접속 코드가 맞는지 확인하세요)<br><button type="button" class="ghost" id="recode">코드 다시 넣기</button></p>
+    <p style="text-align:center"><button type="button" class="ghost" id="more" hidden>더 보기</button></p>
+    <p style="text-align:center"><button type="button" class="ghost" id="reload">새로고침</button></p>
+  </section>
+</main>
+
+<div class="sheet" id="sheet" hidden>
+  <div class="in">
+    <button type="button" class="ghost" id="back">← 목록으로</button>
+    <h2 id="sheetTitle"></h2>
+    <img id="bigPhoto" alt="네컷 사진">
+    <div class="row">
+      <button type="button" id="savePhoto">사진 저장 / 보내기</button>
+      <button type="button" id="sendLink">받기 링크 보내기 (카카오톡 등)</button>
+      <button type="button" class="ghost" id="copyLink">받기 링크 복사</button>
+    </div>
+    <p class="msg" id="msg" role="status"></p>
+    <section id="clipBox" hidden>
+      <h2>빠른 영상</h2>
+      <video id="clip" playsinline muted loop controls></video>
+      <div class="row"><button type="button" id="saveClip">영상 저장 / 보내기</button></div>
+    </section>
+    <section id="fullBox" hidden>
+      <h2>처음부터 끝까지</h2>
+      <video id="full" playsinline muted loop controls></video>
+      <div class="row"><button type="button" id="saveFull">영상 저장 / 보내기</button></div>
+    </section>
+  </div>
+</div>
+
+<script>
+(() => {
+  const meta = (n) => (document.querySelector(`meta[name="${n}"]`)?.content || "").trim();
+  const MEDIA = meta("media-base");
+  const SUPA = meta("supabase-url").replace(/\/$/, "");
+  const KEY = meta("supabase-key");
+  const $ = (id) => document.getElementById(id);
+  const PAGE = 60;
+
+  // ── 접속 코드: 주소 #k=<코드> → 이 브라우저에 기억하고 주소에서는 지운다
+  const store = {
+    get: () => { try { return localStorage.getItem("fourcut-gallery-code") || ""; } catch { return ""; } },
+    set: (v) => { try { localStorage.setItem("fourcut-gallery-code", v); } catch {} },
+    clear: () => { try { localStorage.removeItem("fourcut-gallery-code"); } catch {} },
+  };
+  let code = "";
+  const fromHash = /^#?k=([^&]+)/.exec(location.hash);
+  if (fromHash) {
+    code = decodeURIComponent(fromHash[1]);
+    store.set(code);
+    try { history.replaceState(null, "", location.pathname + location.search); } catch {}
+  } else code = store.get();
+
+  // ── 목록: 이름 → 사진 묶음
+  const NAME = /^(20\d\d\/(\d{8}))\/([a-z2-7]{26})(\.all)?(\.matte)?\.(jpg|mp4|webm)$/;
+  let items = [];   // {key, day, id, at, clip, full}
+  let day = "";     // "" = 전체
+  let shown = PAGE;
+
+  function parse(rows) {
+    const map = new Map();
+    for (const r of rows) {
+      const m = NAME.exec(r.name);
+      if (!m) continue;
+      const [, folder, d, id, all, matte, ext] = m;
+      if (matte) continue;
+      const it = map.get(id) || { key: `${folder}/${id}`, day: d, id, at: 0, clip: "", full: "" };
+      if (ext === "jpg" && !all) it.at = Date.parse(r.created_at) || it.at;
+      else if (all) it.full = r.name;
+      else it.clip = r.name;
+      map.set(id, it);
+    }
+    // 사진(.jpg)이 있는 것만, 최근 것부터
+    return [...map.values()].filter((i) => i.at > 0).sort((a, b) => b.at - a.at);
+  }
+
+  async function load(silent) {
+    if (!SUPA || !KEY) return fail("이 페이지가 아직 서버 주소를 모릅니다(배포가 덜 됐어요).");
+    try {
+      const r = await fetch(`${SUPA}/rest/v1/rpc/list_strips`, {
+        method: "POST",
+        headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ code, prefix: "2026/", lim: 3000 }),
+      });
+      if (!r.ok) throw new Error(String(r.status));
+      const rows = await r.json();
+      items = parse(rows);
+      $("problem").hidden = true;
+      $("codeForm").hidden = true;
+      $("list").hidden = false;
+      render();
+    } catch (e) {
+      if (silent && items.length) return;
+      fail(String(e.message) === "404" ? "목록 함수가 아직 서버에 없어요(운영자: scripts/gallery-setup.mjs)." : "목록을 불러오지 못했어요. 인터넷을 확인하고 새로고침해 주세요.");
+    }
+  }
+
+  function fail(text) {
+    $("problem").textContent = text;
+    $("problem").hidden = false;
+    $("list").hidden = items.length === 0;
+  }
+
+  const dayLabel = (d) => `${+d.slice(4, 6)}월 ${+d.slice(6)}일`;
+  const timeLabel = (t) => new Date(t).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
+
+  function render() {
+    const days = [...new Set(items.map((i) => i.day))].sort().reverse();
+    if (day && !days.includes(day)) day = "";
+    const bar = $("days");
+    bar.replaceChildren();
+    for (const [v, label] of [["", "전체"], ...days.map((d) => [d, dayLabel(d)])]) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      b.setAttribute("aria-pressed", String(v === day));
+      b.onclick = () => { day = v; shown = PAGE; render(); };
+      bar.append(b);
+    }
+    const list = items.filter((i) => !day || i.day === day);
+    $("count").textContent = `${list.length}장`;
+    $("empty").hidden = list.length > 0;
+    const grid = $("grid");
+    grid.replaceChildren();
+    for (const it of list.slice(0, shown)) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "item";
+      b.dataset.id = it.id;
+      const img = document.createElement("img");
+      img.loading = "lazy";
+      img.alt = "";
+      img.src = `${MEDIA}${it.key}.jpg`;
+      b.append(img);
+      const tag = document.createElement("span");
+      tag.className = "tag";
+      tag.textContent = timeLabel(it.at);
+      b.append(tag);
+      if (it.clip || it.full) {
+        const v = document.createElement("span");
+        v.className = "vid";
+        v.textContent = "영상";
+        b.append(v);
+      }
+      b.onclick = () => open(it);
+      grid.append(b);
+    }
+    $("more").hidden = list.length <= shown;
+  }
+
+  // ── 한 장 보기
+  let cur = null;
+  const say = (t) => { $("msg").textContent = t; };
+  const viewerLink = (it) => new URL("./", location.href).href + "#" + it.key;
+  const ext = (name) => name.split(".").pop();
+
+  function open(it) {
+    cur = it;
+    say("");
+    $("sheetTitle").textContent = `${dayLabel(it.day)} ${timeLabel(it.at)}`;
+    $("bigPhoto").src = `${MEDIA}${it.key}.jpg`;
+    for (const [box, vid, name] of [["clipBox", "clip", it.clip], ["fullBox", "full", it.full]]) {
+      $(box).hidden = !name;
+      const v = $(vid);
+      v.removeAttribute("src");
+      if (name) { v.src = MEDIA + name; v.muted = true; v.play().catch(() => {}); }
+    }
+    $("sheet").hidden = false;
+    $("sheet").scrollTop = 0;
+  }
+  $("back").onclick = () => { $("sheet").hidden = true; for (const v of [$("clip"), $("full")]) { v.pause(); v.removeAttribute("src"); } };
+
+  // 파일로 저장: 폰이면 공유 시트(사진 앱에 저장·카카오톡 보내기 포함), 안 되면 내려받기
+  async function save(url, name, type) {
+    say("받는 중…");
+    try {
+      const blob = await (await fetch(url)).blob();
+      const file = new File([blob], name, { type: blob.type || type });
+      if (navigator.canShare?.({ files: [file] })) {
+        try { await navigator.share({ files: [file] }); say("공유 창에서 「이미지 저장」이나 카카오톡을 고르세요."); return; }
+        catch (e) { if (e && e.name === "AbortError") { say(""); return; } }
+      }
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      say("내려받았어요.");
+    } catch { say("받지 못했어요. 사진을 길게 눌러 저장하세요."); }
+  }
+  $("savePhoto").onclick = () => cur && save(`${MEDIA}${cur.key}.jpg`, `${cur.id.slice(0, 6)}.jpg`, "image/jpeg");
+  $("saveClip").onclick = () => cur?.clip && save(MEDIA + cur.clip, `${cur.id.slice(0, 6)}.${ext(cur.clip)}`, "video/mp4");
+  $("saveFull").onclick = () => cur?.full && save(MEDIA + cur.full, `${cur.id.slice(0, 6)}-all.${ext(cur.full)}`, "video/mp4");
+  $("sendLink").onclick = async () => {
+    if (!cur) return;
+    const url = viewerLink(cur);
+    if (navigator.share) {
+      try { await navigator.share({ title: "남부네컷 사진", text: "남부네컷 사진과 영상이에요", url }); say(""); return; }
+      catch (e) { if (e && e.name === "AbortError") return; }
+    }
+    $("copyLink").click();
+  };
+  $("copyLink").onclick = async () => {
+    if (!cur) return;
+    const url = viewerLink(cur);
+    try { await navigator.clipboard.writeText(url); say("링크를 복사했어요. 카카오톡에 붙여 넣으세요."); }
+    catch { say(url); }
+  };
+
+  $("recode").onclick = () => { store.clear(); code = ""; items = []; $("list").hidden = true; $("codeForm").hidden = false; };
+  $("more").onclick = () => { shown += PAGE; render(); };
+  $("reload").onclick = () => load(false);
+  $("codeForm").onsubmit = (e) => { e.preventDefault(); code = $("code").value.trim(); if (code) { store.set(code); load(false); } };
+
+  if (!code) $("codeForm").hidden = false;
+  else load(false);
+  // 열어 둔 동안 새 사진이 보이게 30초마다
+  setInterval(() => { if (code && $("sheet").hidden) load(true); }, 30000);
+})();
+</script>
+</body>
+</html>
