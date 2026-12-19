@@ -823,6 +823,8 @@
       if (dd > R) continue;
       const v = Math.round(255 * Math.min(1, (R - dd) / (R * 0.45)));
       const p = y * w + x;
+      // 칸(사진) 안에서만 — 프레임 그림 위에는 칠하지 않는다(12-20 사람 지적)
+      if (!regionMap[p]) continue;
       if (v > A[p]) A[p] = v;
       if (255 - v < B[p]) B[p] = 255 - v;
     }
