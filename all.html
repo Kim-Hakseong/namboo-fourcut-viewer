@@ -119,8 +119,8 @@
   } else code = store.get();
 
   // ── 목록: 이름 → 사진 묶음
-  const NAME = /^(20\d\d\/(\d{8}))\/([a-z2-7]{26})(\.all)?(\.matte)?\.(jpg|mp4|webm)$/;
-  let items = [];   // {key, day, id, at, clip, full}
+  const NAME = /^(20\d\d\/(\d{8}))\/([a-z2-7]{26})(\.all|\.one)?(\.matte)?\.(jpg|mp4|webm)$/;
+  let items = [];   // {key, day, id, at, clip, full, one}
   let day = "";     // "" = 전체
   let shown = PAGE;
 
@@ -131,8 +131,10 @@
       if (!m) continue;
       const [, folder, d, id, all, matte, ext] = m;
       if (matte) continue;
-      const it = map.get(id) || { key: `${folder}/${id}`, day: d, id, at: 0, clip: "", full: "" };
+      const it = map.get(id) || { key: `${folder}/${id}`, day: d, id, at: 0, clip: "", full: "", one: "" };
       if (ext === "jpg" && !all) it.at = Date.parse(r.created_at) || it.at;
+      // .one = 12-19 에 옛 「처음부터 끝까지」(프레임 모양)를 화면 하나로 다시 만든 것. 있으면 그것을 쓴다
+      else if (all === ".one") it.one = r.name;
       else if (all) it.full = r.name;
       else it.clip = r.name;
       map.set(id, it);
@@ -226,7 +228,7 @@
     say("");
     $("sheetTitle").textContent = `${dayLabel(it.day)} ${timeLabel(it.at)}`;
     $("bigPhoto").src = `${MEDIA}${it.key}.jpg`;
-    for (const [box, vid, name] of [["clipBox", "clip", it.clip], ["fullBox", "full", it.full]]) {
+    for (const [box, vid, name] of [["clipBox", "clip", it.clip], ["fullBox", "full", it.one || it.full]]) {
       $(box).hidden = !name;
       const v = $(vid);
       v.removeAttribute("src");
@@ -258,7 +260,10 @@
   }
   $("savePhoto").onclick = () => cur && save(`${MEDIA}${cur.key}.jpg`, `${cur.id.slice(0, 6)}.jpg`, "image/jpeg");
   $("saveClip").onclick = () => cur?.clip && save(MEDIA + cur.clip, `${cur.id.slice(0, 6)}.${ext(cur.clip)}`, "video/mp4");
-  $("saveFull").onclick = () => cur?.full && save(MEDIA + cur.full, `${cur.id.slice(0, 6)}-all.${ext(cur.full)}`, "video/mp4");
+  $("saveFull").onclick = () => {
+    const name = cur?.one || cur?.full;
+    if (name) save(MEDIA + name, `${cur.id.slice(0, 6)}-all.${ext(name)}`, "video/mp4");
+  };
   $("sendLink").onclick = async () => {
     if (!cur) return;
     const url = viewerLink(cur);
