@@ -352,10 +352,10 @@
   lookMatte();
 
   // 영상은 사진보다 늦게 올라온다. mp4 → webm 순으로 2초마다 찾아본다
-  //   빠른 영상: <id>.mp4 (최대 90초) · 처음부터 끝까지: <id>.all.mp4 (빠른 영상 다음에 만들어서 최대 180초)
-  function watch(card, wait, video, save, hint, suffix, name, waitMs) {
+  //   빠른 영상: <id>.mp4 (최대 90초) · 처음부터 끝까지: <id>.one.mp4(옛 것을 다시 만든 것) 또는 <id>.all.mp4 (빠른 영상 다음에 만들어서 최대 180초)
+  function watch(card, wait, video, save, hint, suffixes, name, waitMs) {
     $(card).hidden = false;
-    const tries = [base + key + suffix + ".mp4", base + key + suffix + ".webm"];
+    const tries = suffixes.flatMap((x) => [base + key + x + ".mp4", base + key + x + ".webm"]);
     const until = Date.now() + waitMs;
     async function look() {
       for (const url of tries) {
@@ -378,8 +378,9 @@
     }
     look();
   }
-  watch("clipCard", "clipWait", "clip", "saveClip", "clipHint", "", "namboo-4cut", 90000);
-  watch("fullCard", "fullWait", "full", "saveFull", null, ".all", "namboo-4cut-all", 180000);
+  watch("clipCard", "clipWait", "clip", "saveClip", "clipHint", [""], "namboo-4cut", 90000);
+  // .one = 12-19 에 옛 「처음부터 끝까지」(프레임 모양)를 화면 하나로 다시 만든 것. 있으면 그것을 먼저
+  watch("fullCard", "fullWait", "full", "saveFull", null, [".one", ".all"], "namboo-4cut-all", 180000);
 })();
 </script>
 </body>
