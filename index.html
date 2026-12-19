@@ -34,6 +34,20 @@
   .chips { display: flex; flex-wrap: wrap; gap: 10px; }
   .chip { width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,.5); }
   .chip[aria-pressed="true"] { outline: 3px solid var(--gold); outline-offset: 2px; }
+  .cuts, .opts { display: grid; gap: 8px; }
+  .seg { display: flex; flex-wrap: wrap; gap: 6px; }
+  .seg button, .tool { padding: 9px 14px; font-size: 15px; background: rgba(255,255,255,.12); color: var(--fg); }
+  .seg button[aria-pressed="true"], .tool[aria-pressed="true"] { background: linear-gradient(var(--gold), var(--gold2)); color: var(--bg); }
+  .mygrad { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 15px; }
+  .mygrad input { width: 44px; height: 34px; border: 0; padding: 0; background: none; vertical-align: middle; }
+  .editor { position: fixed; inset: 0; z-index: 50; background: #0b1430; display: flex; flex-direction: column;
+    padding: max(10px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom)); gap: 8px; }
+  .ed-top { display: flex; align-items: center; justify-content: space-between; }
+  .ed-top b { font-size: 18px; color: var(--gold); }
+  .ed-top button { padding: 10px 18px; }
+  .ed-view { position: relative; flex: 1; overflow: hidden; touch-action: none; border-radius: 8px; background: #050a1c; }
+  .ed-view canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; width: auto !important; max-width: none; border-radius: 0; }
+  .ed-tools { display: grid; gap: 8px; }
   .fill { font-size: 15px; padding: 10px 12px; background: rgba(255,255,255,.12); color: var(--fg); border: 2px solid transparent; }
   .fill[aria-pressed="true"] { background: linear-gradient(var(--gold), var(--gold2)); color: var(--bg); }
   /* 전체 보기(all.html) 안에 넣어 보일 때(?embed): 머리말 없이, 높이는 내용만큼(바깥이 iframe 높이를 맞춘다) */
@@ -53,16 +67,57 @@
     <img id="photo" alt="네컷 사진">
     <canvas id="tinted" hidden></canvas>
     <div class="bgs" id="bgs" hidden>
+      <div class="cuts" id="cuts" hidden>
+        <p class="bgs-title">어느 칸을 바꿀까요?</p>
+        <div class="seg" id="cutBtns"></div>
+      </div>
       <p class="bgs-title">배경 바꾸기 — 색</p>
       <div class="chips" id="chips"></div>
+      <p class="bgs-title">그라데이션</p>
+      <div class="chips" id="grads"></div>
+      <div class="mygrad">
+        <label>위 <input type="color" id="gradTop" value="#f7b6c8"></label>
+        <label>아래 <input type="color" id="gradBottom" value="#96c8f5"></label>
+        <button type="button" class="fill" id="gradMine">내 그라데이션 쓰기</button>
+      </div>
       <p class="bgs-title" id="patternsTitle" hidden>무늬</p>
       <div class="chips" id="patterns"></div>
-      <button type="button" class="fill" id="fillWall" aria-pressed="false" hidden>모서리 메우기 (배경천 밖으로 보이는 벽을 채워요)</button>
+      <div class="opts">
+        <button type="button" class="fill" id="localBtn" aria-pressed="false">칸마다 새로 깔기 (그라데이션·큰 무늬를 칸 안에 처음부터 끝까지)</button>
+        <button type="button" class="fill" id="fillWall" aria-pressed="false" hidden>모서리 메우기 (배경천 밖으로 보이는 벽을 채워요)</button>
+        <button type="button" class="fill" id="editOpen">손가락으로 직접 고치기 (확대해서 칠하기)</button>
+        <button type="button" class="fill" id="resetAll">처음 사진으로</button>
+      </div>
       <p class="hint" id="bgBusy" hidden>바꾸는 중…</p>
     </div>
     <button type="button" id="savePhoto">사진 저장하기</button>
     <p class="hint">버튼이 안 되면 사진을 길게 눌러 「사진 앱에 저장」을 고르세요.</p>
   </section>
+
+  <!-- 손가락으로 직접 고치기(12-19): 배경 붓·원래대로 붓, 두 손가락으로 확대·이동 -->
+  <div class="editor" id="editor" hidden>
+    <div class="ed-top">
+      <b>손가락으로 고치기</b>
+      <button type="button" id="edDone">완료</button>
+    </div>
+    <div class="ed-view" id="edView"></div>
+    <div class="ed-tools">
+      <div class="seg">
+        <button type="button" class="tool" id="edBg" aria-pressed="true">배경 붓</button>
+        <button type="button" class="tool" id="edKeep" aria-pressed="false">원래대로 붓</button>
+      </div>
+      <div class="seg" id="edSizes">
+        <button type="button" class="tool" data-size="10" aria-pressed="false">가늘게</button>
+        <button type="button" class="tool" data-size="24" aria-pressed="true">보통</button>
+        <button type="button" class="tool" data-size="48" aria-pressed="false">굵게</button>
+      </div>
+      <div class="seg">
+        <button type="button" class="tool" id="edUndo">되돌리기</button>
+        <button type="button" class="tool" id="edClear">붓 모두 지우기</button>
+      </div>
+      <p class="hint">한 손가락으로 칠하고, 두 손가락으로 벌려 확대·이동해요. 배경 붓 = 칠한 곳을 배경으로(고른 색·무늬가 들어가요), 원래대로 붓 = 칠한 곳은 사진 그대로.</p>
+    </div>
+  </div>
 
   <section class="card" id="clipCard" hidden>
     <h2>빠른 영상</h2>
@@ -404,7 +459,81 @@
       if (r.ok) PATTERNS = await r.json();
     } catch (e) {}
   }
-  function chip(box, label, styleBg, data, onClick) {
+  // ── 배경 꾸미기(12-19 사람 지시): 칸마다 다른 배경, 그라데이션(이어서 / 칸마다 새로), 무늬, 모서리 메우기, 손가락 붓.
+  //    한 장을 그리는 render() 하나가 전부를 합친다. 원본 사진은 그대로 두고(저장은 「지금 보이는 것」), 아무것도 안 바꿨으면 원본.
+  const GRADS = [
+    ["분홍→하늘", [247, 182, 200], [150, 200, 245]],
+    ["복숭아→분홍", [255, 210, 170], [244, 160, 196]],
+    ["라벤더→민트", [200, 182, 242], [160, 226, 204]],
+    ["하늘→흰색", [150, 200, 245], [252, 252, 250]],
+  ];
+  let regions = [];         // 칸(배경천 덩어리)마다 상자 { x0, y0, x1, y1 } — 위→아래, 왼→오른 차례
+  let regionMap = null;     // 화소 → 칸 번호 + 1 (0 = 칸 밖)
+  let target = -1;          // -1 = 전체, 아니면 칸 번호
+  let picks = [];           // 칸마다: null(원래) | { label, color } | { label, grad: [위, 아래] } | { label, pattern }
+  let locals = [];          // 칸마다 「칸마다 새로 깔기」
+  let outsidePick = null;   // 칸 밖(붓으로 배경이 된 곳)
+  let fillOn = false;       // 모서리 메우기
+  let bgA = null, keepA = null; // 손가락 붓: 배경으로(0~255) · 원래대로(0~255)
+  let edited = false;
+  let out = null;           // 그리는 그림(ImageData)
+  const patCache = new Map();
+
+  // 칸 찾기: 매트의 배경(검정) 화소를 가로줄·세로줄로 세어, 배경이 없는 띠(프레임)로 칸을 나눈다(XY 자르기).
+  // 넷보다 많이 나오면(사람이 칸을 세로로 가른 경우) 합쳤을 때 가장 좁은 이웃끼리 합친다
+  function findRegions(m, w, h) {
+    const runs = (counts, minLen, gap) => {
+      const segs = [];
+      let s0 = -1, last = -1;
+      for (let i = 0; i < counts.length; i++) {
+        if (counts[i] <= 2) continue;
+        if (s0 < 0) s0 = i;
+        else if (i - last > gap) { segs.push([s0, last]); s0 = i; }
+        last = i;
+      }
+      if (s0 >= 0) segs.push([s0, last]);
+      return segs.filter(([x, y]) => y - x + 1 >= minLen);
+    };
+    const rowC = new Uint32Array(h);
+    for (let y = 0; y < h; y++) { let c = 0; const o = y * w; for (let x = 0; x < w; x++) if (m[o + x] < 128) c++; rowC[y] = c; }
+    let boxes = [];
+    for (const [y0, y1] of runs(rowC, 40, 6)) {
+      const colC = new Uint32Array(w);
+      for (let y = y0; y <= y1; y++) { const o = y * w; for (let x = 0; x < w; x++) if (m[o + x] < 128) colC[x]++; }
+      for (const [x0, x1] of runs(colC, 40, 6)) boxes.push({ x0, y0, x1, y1 });
+    }
+    const union = (p, q) => ({ x0: Math.min(p.x0, q.x0), y0: Math.min(p.y0, q.y0), x1: Math.max(p.x1, q.x1), y1: Math.max(p.y1, q.y1) });
+    while (boxes.length > 4) {
+      let best = -1, score = Infinity;
+      for (let i = 0; i + 1 < boxes.length; i++) {
+        const p = boxes[i], q = boxes[i + 1], u = union(p, q);
+        const sameRow = p.y0 === q.y0;
+        const sc = sameRow ? u.x1 - u.x0 : 1e6 + (u.y1 - u.y0);
+        if (sc < score) { score = sc; best = i; }
+      }
+      boxes.splice(best, 2, union(boxes[best], boxes[best + 1]));
+    }
+    if (!boxes.length) boxes = [{ x0: 0, y0: 0, x1: w - 1, y1: h - 1 }];
+    return boxes;
+  }
+
+  function setupEditor() {
+    const { w, h, m } = src;
+    regions = findRegions(m, w, h);
+    regionMap = new Uint8Array(w * h);
+    regions.forEach((b, i) => {
+      for (let y = b.y0; y <= b.y1; y++) regionMap.fill(i + 1, y * w + b.x0, y * w + b.x1 + 1);
+    });
+    picks = regions.map(() => null);
+    locals = regions.map(() => false);
+    bgA = new Uint8ClampedArray(w * h);
+    keepA = new Uint8ClampedArray(w * h);
+    const c = $("tinted");
+    c.width = w; c.height = h;
+    out = c.getContext("2d").createImageData(w, h);
+  }
+
+  function chip(box, label, styleBg, onClick) {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "chip";
@@ -413,132 +542,377 @@
     b.dataset.color = label;
     b.style.background = styleBg;
     b.setAttribute("aria-pressed", "false");
-    b.onclick = () => { press(b); onClick(); };
+    b.onclick = onClick;
     box.appendChild(b);
     return b;
   }
-  function press(btn) {
-    for (const b of document.querySelectorAll("#bgs .chip")) b.setAttribute("aria-pressed", String(b === btn));
+  // 지금 고른 칸(전체면 모든 칸이 같을 때)의 것에 맞춰 눌린 단추를 보인다
+  function showPressed() {
+    const list = target < 0 ? picks : [picks[target]];
+    const same = list.every((p) => (p?.label ?? "원래") === (list[0]?.label ?? "원래"));
+    const label = same ? (list[0]?.label ?? "원래") : "";
+    for (const b of document.querySelectorAll("#bgs .chip")) b.setAttribute("aria-pressed", String(b.dataset.color === label));
+    const loc = target < 0 ? locals.every(Boolean) : locals[target];
+    $("localBtn").setAttribute("aria-pressed", String(!!loc));
+    for (const b of document.querySelectorAll("#cutBtns button")) b.setAttribute("aria-pressed", String(Number(b.dataset.cut) === target));
+  }
+  async function choose(pick) {
+    if (pick && pick.pattern) {
+      $("bgBusy").hidden = false;
+      try { await patPixels(pick.pattern, null); } catch (e) { $("bgBusy").hidden = true; return; }
+    }
+    if (target < 0) { picks = regions.map(() => pick); outsidePick = pick; }
+    else picks[target] = pick;
+    showPressed();
+    await redraw();
   }
   async function buildChips() {
-    const box = $("chips");
-    COLORS.forEach(([name, col], i) => {
-      const b = chip(box, name, col ? `rgb(${col[0]},${col[1]},${col[2]})` : "linear-gradient(135deg,#ddd,#999)", null,
-        () => col ? paint({ color: col }) : original());
-      if (i === 0) b.setAttribute("aria-pressed", "true");
+    setupEditor();
+    // 칸 고르기(칸이 둘 넘게 보일 때만)
+    if (regions.length >= 2) {
+      const seg = $("cutBtns");
+      const add = (label, i) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = label;
+        b.dataset.cut = String(i);
+        b.onclick = () => { target = i; showPressed(); };
+        seg.appendChild(b);
+      };
+      add("전체", -1);
+      regions.forEach((_, i) => add(`${i + 1}번`, i));
+      $("cuts").hidden = false;
+    }
+    COLORS.forEach(([name, col]) => {
+      chip($("chips"), name, col ? `rgb(${col[0]},${col[1]},${col[2]})` : "linear-gradient(135deg,#ddd,#999)",
+        () => choose(col ? { label: name, color: col } : null));
     });
+    for (const [name, top, bottom] of GRADS) {
+      chip($("grads"), name, `linear-gradient(rgb(${top}), rgb(${bottom}))`, () => choose({ label: name, grad: [top, bottom] }));
+    }
+    const hex = (v) => [1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16));
+    $("gradMine").onclick = () => choose({ label: "내 그라데이션", grad: [hex($("gradTop").value), hex($("gradBottom").value)] });
     await loadPatterns();
     if (PATTERNS.length) {
       $("patternsTitle").hidden = false;
-      for (const p of PATTERNS)
-        chip($("patterns"), p.name, `center / cover url("bg/${p.file}")`, null, () => paint({ pattern: p }));
+      for (const p of PATTERNS) chip($("patterns"), p.name, `center / cover url("bg/${p.file}")`, () => choose({ label: p.name, pattern: p }));
     }
+    $("localBtn").onclick = async () => {
+      const on = !(target < 0 ? locals.every(Boolean) : locals[target]);
+      if (target < 0) locals = regions.map(() => on);
+      else locals[target] = on;
+      showPressed();
+      await redraw();
+    };
     // 메울 벽이 있을 때만 「모서리 메우기」 단추(기본 꺼짐 — 원본 보존)
     if (src.fix) {
       const f = $("fillWall");
       f.hidden = false;
-      f.onclick = () => {
-        fillOn = !fillOn;
-        f.setAttribute("aria-pressed", String(fillOn));
-        if (lastChoice) paint(lastChoice);
-        else original();
-      };
+      f.onclick = async () => { fillOn = !fillOn; f.setAttribute("aria-pressed", String(fillOn)); await redraw(); };
     }
+    $("resetAll").onclick = async () => {
+      picks = regions.map(() => null); outsidePick = null; locals = regions.map(() => false);
+      fillOn = false; $("fillWall").setAttribute("aria-pressed", "false");
+      bgA.fill(0); keepA.fill(0); edited = false; target = -1;
+      showPressed();
+      await redraw();
+    };
+    $("editOpen").onclick = openEditor;
+    target = -1;
+    showPressed();
     $("bgs").hidden = false;
   }
-  // 「모서리 메우기」를 켰으면 메운 그림·그 배경천 색 그림, 아니면 원본
-  let fillOn = false;
-  let lastChoice = null; // null = 「원래」, 아니면 paint 에 준 것
-  const current = () => (fillOn && src.fix ? src.fix : src);
-  // 「원래」: 「모서리 메우기」를 켰으면 메운 사진(저장도 그것), 아니면 원래 사진 그대로
-  function original() {
-    lastChoice = null;
-    if (src && fillOn && src.fix) {
-      const c = $("tinted");
-      c.width = src.w; c.height = src.h;
-      const x = c.getContext("2d");
-      const out = x.createImageData(src.w, src.h);
-      out.data.set(src.fix.rgb);
-      x.putImageData(out, 0, 0);
-      $("photo").hidden = true;
-      c.hidden = false;
-      c.toBlob((bl) => { tintedBlob = bl; }, "image/jpeg", 0.92);
-      return;
-    }
-    tintedBlob = null;
-    $("tinted").hidden = true;
-    $("photo").hidden = false;
-  }
-  // 새 배경 그림(사진 크기)을 만든다: 단색이면 null(화소마다 색을 바로 쓴다), 무늬면 캔버스 화소
-  async function backdropPixels(pat, w, h) {
+  // 「원래」: 아무것도 안 바꿨으면 원본 사진(저장도 원본)
+  function original() { target = -1; choose(null); }
+
+  // 무늬 화소: 전체 사진 크기(이어서) 또는 칸 크기(칸마다 새로). 타일은 사진 너비의 1/3 크기로 이어 깐다
+  async function patPixels(pat, box) {
+    const w = box ? box.x1 - box.x0 + 1 : src.w, h = box ? box.y1 - box.y0 + 1 : src.h;
+    const k = `${pat.id}@${w}x${h}`;
+    if (patCache.has(k)) return patCache.get(k);
     const im = await loadImg("bg/" + pat.file);
     const c = document.createElement("canvas");
     c.width = w; c.height = h;
     const x = c.getContext("2d", { willReadFrequently: true });
     if (pat.mode === "tile") {
-      // 사진 너비의 1/3 크기 타일을 이어 깐다
-      const t = Math.max(8, Math.round(w / 3));
+      const t = Math.max(8, Math.round(src.w / 3));
       const tc = document.createElement("canvas");
       tc.width = t; tc.height = t;
       tc.getContext("2d").drawImage(im, 0, 0, t, t);
       x.fillStyle = x.createPattern(tc, "repeat");
       x.fillRect(0, 0, w, h);
     } else {
-      const k = Math.max(w / im.naturalWidth, h / im.naturalHeight);
-      const dw = im.naturalWidth * k, dh = im.naturalHeight * k;
+      const s = Math.max(w / im.naturalWidth, h / im.naturalHeight);
+      const dw = im.naturalWidth * s, dh = im.naturalHeight * s;
       x.drawImage(im, (w - dw) / 2, (h - dh) / 2, dw, dh);
     }
-    return x.getImageData(0, 0, w, h).data;
+    const data = { w, h, px: x.getImageData(0, 0, w, h).data };
+    patCache.set(k, data);
+    return data;
   }
-  async function paint(choice) {
-    lastChoice = choice;
+  // 칸마다 쓸 새 배경의 색 함수를 미리 만든다(무늬는 미리 읽어 둔다)
+  async function sources() {
+    const list = [];
+    for (let i = 0; i <= regions.length; i++) {
+      const pick = i < regions.length ? picks[i] : outsidePick;
+      const box = i < regions.length && locals[i] ? regions[i] : null;
+      if (!pick) { list.push(null); continue; }
+      if (pick.color) { const c = pick.color; list.push((x, y, o) => { o[0] = c[0]; o[1] = c[1]; o[2] = c[2]; }); continue; }
+      if (pick.grad) {
+        const [t0, t1] = pick.grad;
+        const y0 = box ? box.y0 : 0, span = box ? Math.max(1, box.y1 - box.y0) : Math.max(1, src.h - 1);
+        list.push((x, y, o) => {
+          let t = (y - y0) / span; t = t < 0 ? 0 : t > 1 ? 1 : t;
+          t = t * t * (3 - 2 * t); // 부드럽게
+          o[0] = t0[0] + (t1[0] - t0[0]) * t; o[1] = t0[1] + (t1[1] - t0[1]) * t; o[2] = t0[2] + (t1[2] - t0[2]) * t;
+        });
+        continue;
+      }
+      const pp = await patPixels(pick.pattern, box);
+      const ox = box ? box.x0 : 0, oy = box ? box.y0 : 0;
+      list.push((x, y, o) => {
+        const xx = Math.min(pp.w - 1, Math.max(0, x - ox)), yy = Math.min(pp.h - 1, Math.max(0, y - oy));
+        const q = (yy * pp.w + xx) * 4;
+        o[0] = pp.px[q]; o[1] = pp.px[q + 1]; o[2] = pp.px[q + 2];
+      });
+    }
+    return list;
+  }
+  let srcFns = [];
+  const plain = () => !fillOn && !edited && picks.every((p) => !p) && !outsidePick;
+
+  // 한 장 그리기(사각형만 다시 그릴 수 있다 — 붓)
+  function render(rx0, ry0, rx1, ry1) {
+    const { w, m, L0 } = src;
+    const base = fillOn && src.fix ? src.fix : src;
+    const rgb = base.rgb, wall = base.wall;
+    const d = out.data;
+    const wc = [0, 0, 0], bc = [0, 0, 0];
+    for (let y = ry0; y <= ry1; y++) {
+      for (let x = rx0; x <= rx1; x++) {
+        const p = y * w + x, o = p * 4;
+        const r = rgb[o], g = rgb[o + 1], b = rgb[o + 2];
+        const ba = bgA[p] / 255, ka = keepA[p] / 255;
+        let a = (m[p] / 255) * (1 - ba);
+        a = a + (1 - a) * ka;
+        const ri = regionMap[p];
+        const fn = srcFns[ri ? ri - 1 : regions.length];
+        d[o + 3] = 255;
+        if (a >= 0.996 || (!fn && ba === 0)) { d[o] = r; d[o + 1] = g; d[o + 2] = b; continue; }
+        wallAt(wall, x, y, wc);
+        if (!fn) {
+          // 「원래」인데 배경 붓으로 칠한 곳: 둘레 배경천 색으로 메운다
+          d[o] = r + (wc[0] - r) * ba; d[o + 1] = g + (wc[1] - g) * ba; d[o + 2] = b + (wc[2] - b) * ba;
+          continue;
+        }
+        fn(x, y, bc);
+        // 배경천 명암: 배경 쪽이 큰 화소는 그 화소 밝기, 사람 쪽은 둘레 배경천 밝기 / 기준(0.55~1.25).
+        // 배경 붓으로 칠한 곳은 둘레 배경천 밝기를 쓴다(그 자리에 있던 그림자·회색이 새 배경에 비치지 않게)
+        const lp = r * 0.299 + g * 0.587 + b * 0.114;
+        const lw = wc[0] * 0.299 + wc[1] * 0.587 + wc[2] * 0.114;
+        let lum = a * lw + (1 - a) * lp;
+        lum += (lw - lum) * ba;
+        let s = lum / L0;
+        s = s < 0.55 ? 0.55 : s > 1.25 ? 1.25 : s;
+        // 가장자리 화소의 옛 배경천 색을 걷어 낸다: F = (화소 − (1−a)·배경천) / a (a 0.1~0.3 에서 서서히)
+        const t = a <= 0.1 ? 0 : a >= 0.3 ? 1 : (a - 0.1) / 0.2;
+        const ia = 1 - a;
+        let fr = r, fg = g, fb = b;
+        if (a > 0) {
+          fr = (r - ia * wc[0]) / a; fg = (g - ia * wc[1]) / a; fb = (b - ia * wc[2]) / a;
+          fr = fr < 0 ? 0 : fr > 255 ? 255 : fr; fg = fg < 0 ? 0 : fg > 255 ? 255 : fg; fb = fb < 0 ? 0 : fb > 255 ? 255 : fb;
+          fr = r + (fr - r) * t; fg = g + (fg - g) * t; fb = b + (fb - b) * t;
+        }
+        d[o] = fr * a + bc[0] * s * ia;
+        d[o + 1] = fg * a + bc[1] * s * ia;
+        d[o + 2] = fb * a + bc[2] * s * ia;
+      }
+    }
+    $("tinted").getContext("2d").putImageData(out, 0, 0, rx0, ry0, rx1 - rx0 + 1, ry1 - ry0 + 1);
+  }
+  let blobTimer = null;
+  function keepBlob() {
+    clearTimeout(blobTimer);
+    tintedBlob = null;
+    blobTimer = setTimeout(() => $("tinted").toBlob((bl) => { tintedBlob = bl; }, "image/jpeg", 0.92), 300);
+  }
+  async function redraw() {
     $("bgBusy").hidden = false;
-    await new Promise((r) => setTimeout(r, 30));
-    const { w, h, m, L0 } = src;
-    const { rgb, wall } = current();
-    let bg = null;
-    try {
-      if (choice.pattern) bg = await backdropPixels(choice.pattern, w, h);
-    } catch (e) {
+    await new Promise((r) => setTimeout(r, 20));
+    srcFns = await sources();
+    const editing = !$("editor").hidden;
+    if (plain() && !editing) {
+      tintedBlob = null;
+      $("tinted").hidden = true;
+      $("photo").hidden = false;
       $("bgBusy").hidden = true;
       return;
     }
-    const col = choice.color;
-    const c = $("tinted");
-    c.width = w; c.height = h;
-    const x = c.getContext("2d");
-    const out = x.createImageData(w, h);
-    const d = out.data;
-    const wc = [0, 0, 0];
-    for (let p = 0; p < w * h; p++) {
-      const o = p * 4;
-      const r = rgb[o], g = rgb[o + 1], b = rgb[o + 2];
-      const a = m[p] / 255;
-      d[o + 3] = 255;
-      if (a >= 0.996) { d[o] = r; d[o + 1] = g; d[o + 2] = b; continue; }
-      wallAt(wall, p % w, (p / w) | 0, wc);
-      // 배경천 명암(조명·그림자): 배경 쪽이 큰 화소는 그 화소 밝기, 사람 쪽이 큰 화소는 주변 배경천 밝기 / 기준 밝기 (0.55~1.25 안으로)
-      const lp = r * 0.299 + g * 0.587 + b * 0.114;
-      const lw = wc[0] * 0.299 + wc[1] * 0.587 + wc[2] * 0.114;
-      let s = (a * lw + (1 - a) * lp) / L0;
-      s = s < 0.55 ? 0.55 : s > 1.25 ? 1.25 : s;
-      const br = bg ? bg[o] : col[0], bgc = bg ? bg[o + 1] : col[1], bb = bg ? bg[o + 2] : col[2];
-      // 가장자리 화소는 옛 배경천 색이 섞여 있다: 사람 색 F = (화소 − (1−a)·배경천) / a 로 걷어 낸 뒤 새 배경과 섞는다.
-      // a 가 작을수록 나눗셈이 잡음을 키우므로 a 0.1~0.3 에서 서서히 쓴다(a=0 이면 새 배경 그대로)
-      const t = a <= 0.1 ? 0 : a >= 0.3 ? 1 : (a - 0.1) / 0.2;
-      const ia = 1 - a;
-      let fr = (r - ia * wc[0]) / a, fg = (g - ia * wc[1]) / a, fb = (b - ia * wc[2]) / a;
-      fr = fr < 0 ? 0 : fr > 255 ? 255 : fr; fg = fg < 0 ? 0 : fg > 255 ? 255 : fg; fb = fb < 0 ? 0 : fb > 255 ? 255 : fb;
-      if (a <= 0) { fr = r; fg = g; fb = b; }
-      fr = r + (fr - r) * t; fg = g + (fg - g) * t; fb = b + (fb - b) * t;
-      d[o] = fr * a + br * s * ia;
-      d[o + 1] = fg * a + bgc * s * ia;
-      d[o + 2] = fb * a + bb * s * ia;
-    }
-    x.putImageData(out, 0, 0);
+    render(0, 0, src.w - 1, src.h - 1);
     $("photo").hidden = true;
-    c.hidden = false;
-    c.toBlob((bl) => { tintedBlob = bl; $("bgBusy").hidden = true; }, "image/jpeg", 0.92);
+    $("tinted").hidden = false;
+    $("bgBusy").hidden = true;
+    keepBlob();
+  }
+
+  // ── 손가락으로 직접 고치기 ──
+  let tool = "bg", brushPx = 24, view = { k: 1, tx: 0, ty: 0, fit: 1 };
+  const undo = [];
+  function placeCanvas() {
+    $("tinted").style.transform = `translate(${view.tx}px, ${view.ty}px) scale(${view.k})`;
+  }
+  // 전체 보기 안(?embed)에서는 iframe 이 내용 높이만큼 길다 — 고치는 동안 iframe 을 휴대폰 화면 전체로 펼친다(같은 주소라 바깥을 만질 수 있다)
+  let frameStyle = null;
+  function frameFull(on) {
+    try {
+      const f = window.frameElement;
+      if (!f) return;
+      if (on) {
+        frameStyle = f.getAttribute("style") || "";
+        f.setAttribute("style", "position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:100;border:0;background:#0b1430");
+      } else if (frameStyle !== null) {
+        f.setAttribute("style", frameStyle);
+        frameStyle = null;
+      }
+    } catch (e) {}
+  }
+  async function openEditor() {
+    if (EMBED) frameFull(true);
+    $("editor").hidden = false;
+    // 펼친 크기가 잡힌 뒤에 잰다
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    document.body.style.overflow = "hidden";
+    const c = $("tinted");
+    $("edView").appendChild(c);
+    c.style.width = `${src.w}px`;
+    c.style.height = `${src.h}px`;
+    const r = $("edView").getBoundingClientRect();
+    view.fit = Math.min(r.width / src.w, r.height / src.h);
+    view.k = view.fit;
+    view.tx = (r.width - src.w * view.k) / 2;
+    view.ty = (r.height - src.h * view.k) / 2;
+    placeCanvas();
+    await redraw();
+    $("editor").dataset.ready = "1";
+  }
+  async function closeEditor() {
+    delete $("editor").dataset.ready;
+    const c = $("tinted");
+    c.style.transform = "";
+    c.style.width = "";
+    c.style.height = "";
+    $("photo").after(c);
+    $("editor").hidden = true;
+    document.body.style.overflow = "";
+    if (EMBED) frameFull(false);
+    await redraw();
+  }
+  function snapshot() {
+    undo.push([bgA.slice(), keepA.slice(), edited]);
+    if (undo.length > 12) undo.shift();
+  }
+  // 부드러운 붓 한 번(사진 화소 좌표, 반지름은 화면 크기 기준이라 확대할수록 가늘게)
+  function dab(cx, cy) {
+    const { w, h } = src;
+    const R = Math.max(1.5, brushPx / view.k);
+    const x0 = Math.max(0, Math.floor(cx - R)), x1 = Math.min(w - 1, Math.ceil(cx + R));
+    const y0 = Math.max(0, Math.floor(cy - R)), y1 = Math.min(h - 1, Math.ceil(cy + R));
+    const A = tool === "bg" ? bgA : keepA, B = tool === "bg" ? keepA : bgA;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const dd = Math.hypot(x - cx, y - cy);
+      if (dd > R) continue;
+      const v = Math.round(255 * Math.min(1, (R - dd) / (R * 0.45)));
+      const p = y * w + x;
+      if (v > A[p]) A[p] = v;
+      if (255 - v < B[p]) B[p] = 255 - v;
+    }
+    edited = true;
+    return [x0, y0, x1, y1];
+  }
+  function stroke(ax, ay, bx, by) {
+    const R = Math.max(1.5, brushPx / view.k);
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / (R / 3)));
+    let box = null;
+    for (let i = 1; i <= n; i++) {
+      const b = dab(ax + ((bx - ax) * i) / n, ay + ((by - ay) * i) / n);
+      box = box ? [Math.min(box[0], b[0]), Math.min(box[1], b[1]), Math.max(box[2], b[2]), Math.max(box[3], b[3])] : b;
+    }
+    if (box) render(box[0], box[1], box[2], box[3]);
+  }
+  {
+    const ev = $("edView");
+    const pts = new Map();
+    let last = null, pinch = null, drawing = false;
+    const toPhoto = (e) => {
+      const r = ev.getBoundingClientRect();
+      return [(e.clientX - r.left - view.tx) / view.k, (e.clientY - r.top - view.ty) / view.k];
+    };
+    ev.addEventListener("pointerdown", (e) => {
+      ev.setPointerCapture(e.pointerId);
+      pts.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pts.size === 1) {
+        snapshot();
+        drawing = true;
+        last = toPhoto(e);
+        stroke(last[0], last[1], last[0], last[1]);
+      } else if (pts.size === 2) {
+        // 두 손가락: 방금 시작한 획은 없던 것으로 하고 확대·이동
+        if (drawing) {
+          const [a, b, ed] = undo.pop();
+          bgA.set(a); keepA.set(b); edited = ed;
+          render(0, 0, src.w - 1, src.h - 1);
+        }
+        drawing = false;
+        const [p1, p2] = [...pts.values()];
+        pinch = { d: Math.hypot(p1[0] - p2[0], p1[1] - p2[1]), mx: (p1[0] + p2[0]) / 2, my: (p1[1] + p2[1]) / 2, k: view.k, tx: view.tx, ty: view.ty };
+      }
+    });
+    ev.addEventListener("pointermove", (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pinch && pts.size >= 2) {
+        const [p1, p2] = [...pts.values()];
+        const d = Math.hypot(p1[0] - p2[0], p1[1] - p2[1]);
+        const mx = (p1[0] + p2[0]) / 2, my = (p1[1] + p2[1]) / 2;
+        const r = ev.getBoundingClientRect();
+        const k = Math.min(view.fit * 10, Math.max(view.fit, (pinch.k * d) / Math.max(1, pinch.d)));
+        // 처음 두 손가락 가운데에 있던 사진 자리가 지금 가운데에 오게
+        const px = (pinch.mx - r.left - pinch.tx) / pinch.k, py = (pinch.my - r.top - pinch.ty) / pinch.k;
+        view.k = k;
+        view.tx = mx - r.left - px * k;
+        view.ty = my - r.top - py * k;
+        placeCanvas();
+      } else if (drawing) {
+        const p = toPhoto(e);
+        stroke(last[0], last[1], p[0], p[1]);
+        last = p;
+      }
+    });
+    const up = (e) => {
+      pts.delete(e.pointerId);
+      if (pts.size < 2) pinch = null;
+      if (pts.size === 0 && drawing) { drawing = false; keepBlob(); }
+    };
+    ev.addEventListener("pointerup", up);
+    ev.addEventListener("pointercancel", up);
+    const pressTool = (id) => { tool = id === "edBg" ? "bg" : "keep"; $("edBg").setAttribute("aria-pressed", String(tool === "bg")); $("edKeep").setAttribute("aria-pressed", String(tool === "keep")); };
+    $("edBg").onclick = () => pressTool("edBg");
+    $("edKeep").onclick = () => pressTool("edKeep");
+    for (const b of document.querySelectorAll("#edSizes button")) {
+      b.onclick = () => {
+        brushPx = Number(b.dataset.size);
+        for (const o of document.querySelectorAll("#edSizes button")) o.setAttribute("aria-pressed", String(o === b));
+      };
+    }
+    $("edUndo").onclick = () => {
+      const s = undo.pop();
+      if (!s) return;
+      bgA.set(s[0]); keepA.set(s[1]); edited = s[2];
+      render(0, 0, src.w - 1, src.h - 1);
+      keepBlob();
+    };
+    $("edClear").onclick = () => { snapshot(); bgA.fill(0); keepA.fill(0); edited = false; render(0, 0, src.w - 1, src.h - 1); keepBlob(); };
+    $("edDone").onclick = closeEditor;
   }
   lookMatte();
 
