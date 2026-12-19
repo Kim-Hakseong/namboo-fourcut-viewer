@@ -9,6 +9,8 @@
 <meta name="media-base" content="https://cqdgmkkdaijyhjiiuqru.supabase.co/storage/v1/object/public/strips/">
 <meta name="supabase-url" content="https://cqdgmkkdaijyhjiiuqru.supabase.co">
 <meta name="supabase-key" content="sb_publishable_RcZsnmO8SO2PPs0X4cDe-g_SF1gGms-">
+<!-- 12-19 사람 지시: 접속 코드 없이 링크만으로 열린다(성도 단톡방에 링크를 올린다). 목록 함수의 코드를 페이지에 넣는다(deploy-viewer.mjs 가 채운다) -->
+<meta name="gallery-code" content="m8pdf9g2dm3h">
 <title>남부네컷 · 전체 보기</title>
 <style>
   /* 운영자·진행자용 전체 보기. 외부 글꼴·스크립트 없이 이 파일 하나로 돈다. 색은 받기 페이지와 같은 「마라나타」 */
@@ -105,9 +107,13 @@
   };
   let code = "";
   const fromHash = /^#?k=([^&]+)/.exec(location.hash);
+  const builtIn = meta("gallery-code");
   if (fromHash) {
     code = decodeURIComponent(fromHash[1]);
     store.set(code);
+  } else if (builtIn) {
+    // 12-19: 링크만으로 열린다 — 코드는 페이지에 들어 있다(주소에 붙이지 않는다)
+    code = builtIn;
   } else {
     code = store.get();
     if (code) keepInAddress(code);
