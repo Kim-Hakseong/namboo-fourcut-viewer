@@ -43,7 +43,8 @@
   .sheet { position: fixed; inset: 0; z-index: 10; overflow-y: auto; background: var(--bg);
     padding: max(14px, env(safe-area-inset-top)) 12px 40px; }
   .sheet .in { max-width: 520px; margin: 0 auto; display: grid; gap: 12px; }
-  .sheet img, .sheet video { width: 100%; height: auto; display: block; border-radius: 8px; background: #0b1430; }
+  /* 한 장 보기 = 받기 페이지(사진·배경 바꾸기·영상·저장)를 그대로 넣는다. 높이는 내용만큼 맞춘다 */
+  .sheet iframe { width: 100%; height: 70vh; border: 0; display: block; background: var(--bg); }
   .sheet h2 { margin: 6px 0 0; font-size: 17px; color: var(--gold); }
   .row { display: grid; gap: 8px; }
   .msg { min-height: 22px; color: var(--mute); font-size: 14px; text-align: center; }
@@ -75,23 +76,13 @@
   <div class="in">
     <button type="button" class="ghost" id="back">← 목록으로</button>
     <h2 id="sheetTitle"></h2>
-    <img id="bigPhoto" alt="네컷 사진">
     <div class="row">
-      <button type="button" id="savePhoto">사진 저장 / 보내기</button>
       <button type="button" id="sendLink">받기 링크 보내기 (카카오톡 등)</button>
       <button type="button" class="ghost" id="copyLink">받기 링크 복사</button>
     </div>
     <p class="msg" id="msg" role="status"></p>
-    <section id="clipBox" hidden>
-      <h2>빠른 영상</h2>
-      <video id="clip" playsinline muted loop controls></video>
-      <div class="row"><button type="button" id="saveClip">영상 저장 / 보내기</button></div>
-    </section>
-    <section id="fullBox" hidden>
-      <h2>처음부터 끝까지</h2>
-      <video id="full" playsinline muted loop controls></video>
-      <div class="row"><button type="button" id="saveFull">영상 저장 / 보내기</button></div>
-    </section>
+    <!-- 12-19: 받기 페이지를 그대로 — 사진 저장, 배경 색·무늬 바꾸기, 빠른 영상, 처음부터 끝까지 -->
+    <iframe id="frame" title="사진·배경 바꾸기·영상" allow="web-share; clipboard-write"></iframe>
   </div>
 </div>
 
@@ -104,7 +95,9 @@
   const $ = (id) => document.getElementById(id);
   const PAGE = 60;
 
-  // ── 접속 코드: 주소 #k=<코드> → 이 브라우저에 기억하고 주소에서는 지운다
+  // ── 접속 코드: 주소 #k=<코드> → 이 브라우저에 기억하고 주소에도 그대로 둔다.
+  //    12-19: 주소에서 지웠더니 카카오톡 안 브라우저·개인 정보 보호 모드처럼 기억이 안 남는 곳에서 새로 고치면 코드를 다시 물었다
+  const keepInAddress = (v) => { try { history.replaceState(null, "", `${location.pathname}${location.search}#k=${encodeURIComponent(v)}`); } catch {} };
   const store = {
     get: () => { try { return localStorage.getItem("fourcut-gallery-code") || ""; } catch { return ""; } },
     set: (v) => { try { localStorage.setItem("fourcut-gallery-code", v); } catch {} },
@@ -115,12 +108,14 @@
   if (fromHash) {
     code = decodeURIComponent(fromHash[1]);
     store.set(code);
-    try { history.replaceState(null, "", location.pathname + location.search); } catch {}
-  } else code = store.get();
+  } else {
+    code = store.get();
+    if (code) keepInAddress(code);
+  }
 
   // ── 목록: 이름 → 사진 묶음
-  const NAME = /^(20\d\d\/(\d{8}))\/([a-z2-7]{26})(\.all|\.one)?(\.matte)?\.(jpg|mp4|webm)$/;
-  let items = [];   // {key, day, id, at, clip, full, one}
+  const NAME = /^(20\d\d\/(\d{8}))\/([a-z2-7]{26})(\.all|\.one|\.flow)?(\.matte)?\.(jpg|mp4|webm)$/;
+  let items = [];   // {key, day, id, at, clip, full}
   let day = "";     // "" = 전체
   let shown = PAGE;
 
@@ -131,10 +126,9 @@
       if (!m) continue;
       const [, folder, d, id, all, matte, ext] = m;
       if (matte) continue;
-      const it = map.get(id) || { key: `${folder}/${id}`, day: d, id, at: 0, clip: "", full: "", one: "" };
+      const it = map.get(id) || { key: `${folder}/${id}`, day: d, id, at: 0, clip: "", full: "" };
       if (ext === "jpg" && !all) it.at = Date.parse(r.created_at) || it.at;
-      // .one = 12-19 에 옛 「처음부터 끝까지」(프레임 모양)를 화면 하나로 다시 만든 것. 있으면 그것을 쓴다
-      else if (all === ".one") it.one = r.name;
+      // .all·.one·.flow = 「처음부터 끝까지」(어느 것을 보일지는 받기 페이지가 고른다)
       else if (all) it.full = r.name;
       else it.clip = r.name;
       map.set(id, it);
@@ -221,49 +215,36 @@
   let cur = null;
   const say = (t) => { $("msg").textContent = t; };
   const viewerLink = (it) => new URL("./", location.href).href + "#" + it.key;
-  const ext = (name) => name.split(".").pop();
+
+  // 받기 페이지를 넣은 iframe 의 높이를 내용만큼(같은 주소라 안을 읽을 수 있다). 못 읽으면 70vh 그대로 안에서 넘긴다
+  const frame = $("frame");
+  let watcher = null;
+  const fit = () => {
+    try {
+      const doc = frame.contentDocument;
+      if (doc?.body) frame.style.height = `${Math.max(200, doc.documentElement.scrollHeight)}px`;
+    } catch {}
+  };
+  frame.onload = () => {
+    fit();
+    try {
+      watcher?.disconnect();
+      watcher = new ResizeObserver(fit);
+      if (frame.contentDocument?.body) watcher.observe(frame.contentDocument.body);
+    } catch {}
+  };
 
   function open(it) {
     cur = it;
     say("");
     $("sheetTitle").textContent = `${dayLabel(it.day)} ${timeLabel(it.at)}`;
-    $("bigPhoto").src = `${MEDIA}${it.key}.jpg`;
-    for (const [box, vid, name] of [["clipBox", "clip", it.clip], ["fullBox", "full", it.one || it.full]]) {
-      $(box).hidden = !name;
-      const v = $(vid);
-      v.removeAttribute("src");
-      if (name) { v.src = MEDIA + name; v.muted = true; v.play().catch(() => {}); }
-    }
+    frame.style.height = "";
+    frame.src = `${new URL("./", location.href).href}?embed#${it.key}`;
     $("sheet").hidden = false;
     $("sheet").scrollTop = 0;
   }
-  $("back").onclick = () => { $("sheet").hidden = true; for (const v of [$("clip"), $("full")]) { v.pause(); v.removeAttribute("src"); } };
+  $("back").onclick = () => { $("sheet").hidden = true; watcher?.disconnect(); frame.src = "about:blank"; };
 
-  // 파일로 저장: 폰이면 공유 시트(사진 앱에 저장·카카오톡 보내기 포함), 안 되면 내려받기
-  async function save(url, name, type) {
-    say("받는 중…");
-    try {
-      const blob = await (await fetch(url)).blob();
-      const file = new File([blob], name, { type: blob.type || type });
-      if (navigator.canShare?.({ files: [file] })) {
-        try { await navigator.share({ files: [file] }); say("공유 창에서 「이미지 저장」이나 카카오톡을 고르세요."); return; }
-        catch (e) { if (e && e.name === "AbortError") { say(""); return; } }
-      }
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = name;
-      document.body.append(a);
-      a.click();
-      a.remove();
-      say("내려받았어요.");
-    } catch { say("받지 못했어요. 사진을 길게 눌러 저장하세요."); }
-  }
-  $("savePhoto").onclick = () => cur && save(`${MEDIA}${cur.key}.jpg`, `${cur.id.slice(0, 6)}.jpg`, "image/jpeg");
-  $("saveClip").onclick = () => cur?.clip && save(MEDIA + cur.clip, `${cur.id.slice(0, 6)}.${ext(cur.clip)}`, "video/mp4");
-  $("saveFull").onclick = () => {
-    const name = cur?.one || cur?.full;
-    if (name) save(MEDIA + name, `${cur.id.slice(0, 6)}-all.${ext(name)}`, "video/mp4");
-  };
   $("sendLink").onclick = async () => {
     if (!cur) return;
     const url = viewerLink(cur);
@@ -280,10 +261,10 @@
     catch { say(url); }
   };
 
-  $("recode").onclick = () => { store.clear(); code = ""; items = []; $("list").hidden = true; $("codeForm").hidden = false; };
+  $("recode").onclick = () => { store.clear(); try { history.replaceState(null, "", location.pathname + location.search); } catch {} code = ""; items = []; $("list").hidden = true; $("codeForm").hidden = false; };
   $("more").onclick = () => { shown += PAGE; render(); };
   $("reload").onclick = () => load(false);
-  $("codeForm").onsubmit = (e) => { e.preventDefault(); code = $("code").value.trim(); if (code) { store.set(code); load(false); } };
+  $("codeForm").onsubmit = (e) => { e.preventDefault(); code = $("code").value.trim(); if (code) { store.set(code); keepInAddress(code); load(false); } };
 
   if (!code) $("codeForm").hidden = false;
   else load(false);
