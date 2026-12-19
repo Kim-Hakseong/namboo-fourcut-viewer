@@ -234,6 +234,8 @@
   const fit = () => {
     try {
       const doc = frame.contentDocument;
+      // 받기 페이지가 「손가락으로 고치기」로 화면 전체로 펼쳐 둔 동안은 건드리지 않는다
+      if (frame.style.position === "fixed") return;
       if (doc?.body) frame.style.height = `${Math.max(200, doc.documentElement.scrollHeight)}px`;
     } catch {}
   };
