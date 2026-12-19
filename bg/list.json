@@ -58,5 +58,29 @@
     "name": "노을",
     "mode": "cover",
     "file": "sunset.jpg"
+  },
+  {
+    "id": "ribbons",
+    "name": "리본",
+    "mode": "tile",
+    "file": "ribbons.jpg"
+  },
+  {
+    "id": "daisies",
+    "name": "데이지",
+    "mode": "tile",
+    "file": "daisies.jpg"
+  },
+  {
+    "id": "sparkle",
+    "name": "반짝이",
+    "mode": "cover",
+    "file": "sparkle.jpg"
+  },
+  {
+    "id": "holo",
+    "name": "홀로그램",
+    "mode": "cover",
+    "file": "holo.jpg"
   }
 ]
