@@ -6,11 +6,13 @@
 <meta name="robots" content="noindex">
 <!-- 사진·영상이 있는 버킷 주소(…/storage/v1/object/public/strips/), Supabase 주소와 공개(publishable) 키. scripts/deploy-viewer.mjs 가 채운다.
      공개 키는 앱에도 들어 있는 값이다(올리기만 가능). 목록은 접속 코드를 아는 사람에게만 list_strips 함수가 돌려준다(supabase/003_gallery.sql) -->
-<meta name="media-base" content="https://cqdgmkkdaijyhjiiuqru.supabase.co/storage/v1/object/public/strips/">
+<meta name="media-base" content="https://namboo-fourcut-media.makseong.workers.dev/m/">
 <meta name="supabase-url" content="https://cqdgmkkdaijyhjiiuqru.supabase.co">
 <meta name="supabase-key" content="sb_publishable_RcZsnmO8SO2PPs0X4cDe-g_SF1gGms-">
 <!-- 12-19 사람 지시: 접속 코드 없이 링크만으로 열린다(성도 단톡방에 링크를 올린다). 목록 함수의 코드를 페이지에 넣는다(deploy-viewer.mjs 가 채운다) -->
 <meta name="gallery-code" content="m8pdf9g2dm3h">
+<!-- 12-19: 사진·영상 보관소(Cloudflare Worker + R2)의 목록 주소(…/list). 있으면 Supabase 대신 여기서 목록을 받는다(코드 없음) -->
+<meta name="media-list" content="https://namboo-fourcut-media.makseong.workers.dev/list">
 <title>남부네컷 · 전체 보기</title>
 <style>
   /* 운영자·진행자용 전체 보기. 외부 글꼴·스크립트 없이 이 파일 하나로 돈다. 색은 받기 페이지와 같은 「마라나타」 */
@@ -94,6 +96,7 @@
   const MEDIA = meta("media-base");
   const SUPA = meta("supabase-url").replace(/\/$/, "");
   const KEY = meta("supabase-key");
+  const LIST = meta("media-list");
   const $ = (id) => document.getElementById(id);
   const PAGE = 60;
 
@@ -144,13 +147,16 @@
   }
 
   async function load(silent) {
-    if (!SUPA || !KEY) return fail("이 페이지가 아직 서버 주소를 모릅니다(배포가 덜 됐어요).");
+    if (!LIST && (!SUPA || !KEY)) return fail("이 페이지가 아직 서버 주소를 모릅니다(배포가 덜 됐어요).");
     try {
-      const r = await fetch(`${SUPA}/rest/v1/rpc/list_strips`, {
-        method: "POST",
-        headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ code, prefix: "2026/", lim: 3000 }),
-      });
+      // 12-19: R2 보관소가 있으면 그 목록(코드 없음), 없으면 Supabase list_strips(코드)
+      const r = LIST
+        ? await fetch(`${LIST}?prefix=2026/`, { cache: "no-store" })
+        : await fetch(`${SUPA}/rest/v1/rpc/list_strips`, {
+            method: "POST",
+            headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ code, prefix: "2026/", lim: 3000 }),
+          });
       if (!r.ok) throw new Error(String(r.status));
       const rows = await r.json();
       items = parse(rows);
@@ -272,10 +278,10 @@
   $("reload").onclick = () => load(false);
   $("codeForm").onsubmit = (e) => { e.preventDefault(); code = $("code").value.trim(); if (code) { store.set(code); keepInAddress(code); load(false); } };
 
-  if (!code) $("codeForm").hidden = false;
+  if (!code && !LIST) $("codeForm").hidden = false;
   else load(false);
   // 열어 둔 동안 새 사진이 보이게 30초마다
-  setInterval(() => { if (code && $("sheet").hidden) load(true); }, 30000);
+  setInterval(() => { if ((code || LIST) && $("sheet").hidden) load(true); }, 30000);
 })();
 </script>
 </body>
