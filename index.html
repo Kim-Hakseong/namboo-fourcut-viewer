@@ -34,6 +34,10 @@
   .chips { display: flex; flex-wrap: wrap; gap: 10px; }
   .chip { width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,.5); }
   .chip[aria-pressed="true"] { outline: 3px solid var(--gold); outline-offset: 2px; }
+  /* 전체 보기(all.html) 안에 넣어 보일 때(?embed): 머리말 없이, 높이는 내용만큼(바깥이 iframe 높이를 맞춘다) */
+  html.embed body { min-height: 0; background: var(--bg); }
+  html.embed header { display: none; }
+  html.embed main { padding: 0 0 12px; }
 </style>
 </head>
 <body>
@@ -77,6 +81,9 @@
   // 주소: <받기 페이지>#<연도>/<yyyymmdd>/<id 26자>  — 버킷의 사진(.jpg)과 영상(.mp4/.webm)을 보여 준다
   const m = /^#?(20\d\d\/\d{8}\/[a-z2-7]{26})$/.exec(decodeURIComponent(location.hash));
   if (!m) { document.getElementById("bad").hidden = false; return; }
+  // ?embed = 전체 보기 안에 넣은 것. 이미 다 올라간 것만 보이므로 기다리지 않는다(한 번 찾아 없으면 그 칸을 숨긴다)
+  const EMBED = new URLSearchParams(location.search).has("embed");
+  if (EMBED) document.documentElement.classList.add("embed");
   const fixed = (document.querySelector('meta[name="media-base"]')?.content || "").trim();
   const base = /^https:\/\/[^/]+\/.+\/$/.test(fixed) ? fixed : location.href.split("#")[0].replace(/viewer\/[^/]*$/, "");
   const key = m[1];
@@ -130,7 +137,7 @@
     ["노랑", [250, 226, 140]], ["보라", [196, 176, 240]], ["남색", [46, 62, 120]], ["흰색", [250, 250, 248]],
   ];
   const matteUrl = base + key + ".matte.jpg";
-  const matteUntil = Date.now() + 90000;
+  const matteUntil = EMBED ? 0 : Date.now() + 90000;
   let src = null; // { w, h, rgb: Uint8ClampedArray, m: Uint8ClampedArray, L0 }
   async function lookMatte() {
     try {
@@ -171,10 +178,13 @@
         }
       }
       if (n < 1000) return; // 바꿀 배경이 거의 없다
+      // 12-19: 배경천 밖(양쪽 아래 모서리 등에 보이는 벽)을 배경천과 같은 색·명암으로 메운다 — 기본으로 보이는 사진도 이것
+      const filled = fillWall(rgb, m, w, h);
       let acc = 0, L0 = 200;
       for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= n / 2) { L0 = Math.max(40, v); break; } }
-      src = { w, h, rgb, m, L0, wall: wallField(rgb, m, w, h) };
+      src = { w, h, rgb, m, L0, wall: wallField(rgb, m, w, h), filled };
       buildChips();
+      if (filled) original();
     } catch (e) {}
   }
   // 배경천 색을 자리마다 어림한다(가장자리 화소에서 옛 배경색을 빼는 데 쓴다): 매트가 확실한 배경(< 8)인 화소만 8×8 칸에 평균해
@@ -226,6 +236,152 @@
     for (let b = 0; b < bw * bh; b++) if (!ok[b]) { field[b * 3] = mean[0]; field[b * 3 + 1] = mean[1]; field[b * 3 + 2] = mean[2]; }
     return { bw, bh, field };
   }
+  // 배경천 밖 메우기(12-19): 매트가 배경이라 한 곳(검정 쪽) 가운데 색이 배경천과 뚜렷이 다른 덩어리(벽·바닥이 비친 곳)를 찾아
+  // 둘레 배경천 색 그림(wallField — 그 덩어리는 빼고 잰다)으로 메운다. 사람 쪽(매트 흰색)은 건드리지 않는다. rgb 를 고친다.
+  // 배경천 색은 「밝기로 나눈 색 비율」의 가운데 값이라 조명 명암·그림자는 벽으로 보지 않는다. 바꾼 것이 있으면 true
+  function fillWall(rgb, m, w, h) {
+    const Q = 400, hr = new Uint32Array(Q), hb = new Uint32Array(Q);
+    let n = 0;
+    const ratio = (v, L) => Math.max(0, Math.min(Q - 1, Math.round((v / L - 0.5) * (Q / 1.0))));
+    for (let p = 0; p < w * h; p++) {
+      if (m[p] >= 20) continue;
+      const o = p * 4, L = (rgb[o] + rgb[o + 1] + rgb[o + 2]) / 3;
+      if (L < 30) continue;
+      hr[ratio(rgb[o], L)]++; hb[ratio(rgb[o + 2], L)]++; n++;
+    }
+    if (n < 2000) return false;
+    const median = (hist) => { let a = 0; for (let i = 0; i < Q; i++) { a += hist[i]; if (a >= n / 2) return 0.5 + i / Q; } return 1; };
+    const mr = median(hr), mb = median(hb);
+    // 8×8 칸마다: 배경 화소 가운데 배경천 색에서 벗어난 것의 비율
+    const B = 8, bw = Math.ceil(w / B), bh = Math.ceil(h / B);
+    const bgN = new Uint16Array(bw * bh), offN = new Uint16Array(bw * bh);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const p = y * w + x;
+      if (m[p] >= 60) continue;
+      const o = p * 4, L = (rgb[o] + rgb[o + 1] + rgb[o + 2]) / 3;
+      const b = ((y / B) | 0) * bw + ((x / B) | 0);
+      bgN[b]++;
+      if (L < 25) continue;
+      const dr = rgb[o] / L - mr, db = rgb[o + 2] / L - mb;
+      if (dr * dr + db * db > 0.07 * 0.07) offN[b]++;
+    }
+    const off = new Uint8Array(bw * bh);
+    for (let b = 0; b < bw * bh; b++) off[b] = bgN[b] >= 16 && offN[b] > bgN[b] * 0.5 ? 1 : 0;
+    // 흰 종이·회색 벽처럼 색이 배경천과 비슷한 것: 배경천 덩어리의 바깥 띠(왼·오른쪽·위·아래 2칸)에서 바로 안쪽 배경천보다
+    // 밝기가 12% 넘게 다르면 벽으로 본다(배경천 안쪽의 그림자·주름은 건드리지 않는다)
+    const sumL = new Float32Array(bw * bh);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const p = y * w + x;
+      if (m[p] >= 60) continue;
+      const o = p * 4;
+      sumL[((y / B) | 0) * bw + ((x / B) | 0)] += (rgb[o] + rgb[o + 1] + rgb[o + 2]) / 3;
+    }
+    const isBg = (b) => bgN[b] >= 16;
+    const Lb = (b) => sumL[b] / bgN[b];
+    const seenBg = new Uint8Array(bw * bh);
+    for (let s0 = 0; s0 < bw * bh; s0++) {
+      if (!isBg(s0) || seenBg[s0]) continue;
+      const stack = [s0], comp = [];
+      seenBg[s0] = 1;
+      let x0 = bw, x1 = -1, y0 = bh, y1 = -1;
+      while (stack.length) {
+        const b = stack.pop();
+        comp.push(b);
+        const bx = b % bw, by = (b / bw) | 0;
+        if (bx < x0) x0 = bx; if (bx > x1) x1 = bx; if (by < y0) y0 = by; if (by > y1) y1 = by;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const xx = bx + dx, yy = by + dy;
+          if (xx < 0 || yy < 0 || xx >= bw || yy >= bh) continue;
+          const q = yy * bw + xx;
+          if (isBg(q) && !seenBg[q]) { seenBg[q] = 1; stack.push(q); }
+        }
+      }
+      if (comp.length < 200 || x1 - x0 < 16 || y1 - y0 < 16) continue; // 칸 하나 크기의 배경천만
+      const ref = (bx, by, dx, dy) => {
+        const vals = [];
+        for (let k = 3; k <= 6; k++) {
+          const xx = bx + dx * k, yy = by + dy * k;
+          if (xx < 0 || yy < 0 || xx >= bw || yy >= bh) continue;
+          const q = yy * bw + xx;
+          if (isBg(q) && !off[q]) vals.push(Lb(q));
+        }
+        if (!vals.length) return 0;
+        vals.sort((a, b) => a - b);
+        return vals[vals.length >> 1];
+      };
+      for (const b of comp) {
+        if (off[b]) continue;
+        const bx = b % bw, by = (b / bw) | 0;
+        // 가장 가까운 바깥 쪽(2칸 안)에서 안쪽으로 재어 본다
+        const dirs = [];
+        if (bx - x0 < 2) dirs.push([1, 0]);
+        if (x1 - bx < 2) dirs.push([-1, 0]);
+        if (by - y0 < 2) dirs.push([0, 1]);
+        if (y1 - by < 2) dirs.push([0, -1]);
+        for (const [dx, dy] of dirs) {
+          const r = ref(bx, by, dx, dy);
+          if (r > 0 && Math.abs(Lb(b) - r) > r * 0.12) { off[b] = 1; break; }
+        }
+      }
+    }
+    // 작은 덩어리(소품·잡티)는 두고, 칸 24개(약 8천 화소) 넘는 덩어리만
+    const keep = new Uint8Array(bw * bh), seen = new Uint8Array(bw * bh);
+    let any = false;
+    for (let s0 = 0; s0 < bw * bh; s0++) {
+      if (!off[s0] || seen[s0]) continue;
+      const stack = [s0], comp = [];
+      seen[s0] = 1;
+      while (stack.length) {
+        const b = stack.pop();
+        comp.push(b);
+        const bx = b % bw, by = (b / bw) | 0;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const xx = bx + dx, yy = by + dy;
+          if (xx < 0 || yy < 0 || xx >= bw || yy >= bh) continue;
+          const q = yy * bw + xx;
+          if (off[q] && !seen[q]) { seen[q] = 1; stack.push(q); }
+        }
+      }
+      if (comp.length >= 24) { for (const b of comp) keep[b] = 1; any = true; }
+    }
+    if (!any) return false;
+    // 한 칸 넓혀 가장자리까지 덮는다
+    const grow = new Uint8Array(bw * bh);
+    for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) {
+      let k = 0;
+      for (let dy = -1; dy <= 1 && !k; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = bx + dx, yy = by + dy;
+        if (xx >= 0 && yy >= 0 && xx < bw && yy < bh && keep[yy * bw + xx]) { k = 1; break; }
+      }
+      grow[by * bw + bx] = k;
+    }
+    // 메울 색: 덩어리를 뺀 배경천만으로 잰 색 그림
+    const mGood = new Uint8ClampedArray(m);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (grow[((y / B) | 0) * bw + ((x / B) | 0)]) mGood[y * w + x] = 255;
+    const wf = wallField(rgb, mGood, w, h);
+    const wc = [0, 0, 0];
+    // 덮개는 칸 값을 쌍선형으로 부드럽게(경계가 보이지 않게)
+    const cover = (x, y) => {
+      const u = Math.max(0, Math.min(bw - 1, (x + 0.5) / B - 0.5)), v = Math.max(0, Math.min(bh - 1, (y + 0.5) / B - 0.5));
+      const x0 = u | 0, y0 = v | 0, x1 = Math.min(bw - 1, x0 + 1), y1 = Math.min(bh - 1, y0 + 1), fx = u - x0, fy = v - y0;
+      return (grow[y0 * bw + x0] * (1 - fx) + grow[y0 * bw + x1] * fx) * (1 - fy) + (grow[y1 * bw + x0] * (1 - fx) + grow[y1 * bw + x1] * fx) * fy;
+    };
+    let seed = 12345;
+    const noise = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed / 0x7fffffff - 0.5) * 3; };
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const p = y * w + x;
+      if (m[p] >= 250) continue;
+      const c = cover(x, y);
+      if (c <= 0) continue;
+      const a = c * (1 - m[p] / 255);
+      wallAt(wf, x, y, wc);
+      const o = p * 4, z = noise();
+      rgb[o] = rgb[o] * (1 - a) + (wc[0] + z) * a;
+      rgb[o + 1] = rgb[o + 1] * (1 - a) + (wc[1] + z) * a;
+      rgb[o + 2] = rgb[o + 2] * (1 - a) + (wc[2] + z) * a;
+    }
+    return true;
+  }
   // 칸 그림의 쌍선형 값(x, y 는 사진 화소). out 에 r,g,b
   function wallAt(wf, x, y, out) {
     const u = Math.max(0, Math.min(wf.bw - 1, (x + 0.5) / WB - 0.5)), v = Math.max(0, Math.min(wf.bh - 1, (y + 0.5) / WB - 0.5));
@@ -275,7 +431,20 @@
     }
     $("bgs").hidden = false;
   }
+  // 「원래」: 벽을 메웠으면 메운 사진(저장도 그것), 아니면 원래 사진 그대로
   function original() {
+    if (src && src.filled) {
+      const c = $("tinted");
+      c.width = src.w; c.height = src.h;
+      const x = c.getContext("2d");
+      const out = x.createImageData(src.w, src.h);
+      out.data.set(src.rgb);
+      x.putImageData(out, 0, 0);
+      $("photo").hidden = true;
+      c.hidden = false;
+      c.toBlob((bl) => { tintedBlob = bl; }, "image/jpeg", 0.92);
+      return;
+    }
     tintedBlob = null;
     $("tinted").hidden = true;
     $("photo").hidden = false;
@@ -352,11 +521,11 @@
   lookMatte();
 
   // 영상은 사진보다 늦게 올라온다. mp4 → webm 순으로 2초마다 찾아본다
-  //   빠른 영상: <id>.mp4 (최대 90초) · 처음부터 끝까지: <id>.one.mp4(옛 것을 다시 만든 것) 또는 <id>.all.mp4 (빠른 영상 다음에 만들어서 최대 180초)
+  //   빠른 영상: <id>.mp4 (최대 90초) · 처음부터 끝까지: <id>.flow.mp4·<id>.one.mp4(옛 것을 다시 만든 것) 또는 <id>.all.mp4 (빠른 영상 다음에 만들어서 최대 180초)
   function watch(card, wait, video, save, hint, suffixes, name, waitMs) {
     $(card).hidden = false;
     const tries = suffixes.flatMap((x) => [base + key + x + ".mp4", base + key + x + ".webm"]);
-    const until = Date.now() + waitMs;
+    const until = EMBED ? 0 : Date.now() + waitMs;
     async function look() {
       for (const url of tries) {
         try {
@@ -365,6 +534,7 @@
         } catch (e) {}
       }
       if (Date.now() < until) setTimeout(look, 2000);
+      else if (EMBED) $(card).hidden = true;
       else $(wait).textContent = "영상은 준비되지 않았어요. 사진은 위에서 저장할 수 있어요.";
     }
     function show(url) {
@@ -379,8 +549,8 @@
     look();
   }
   watch("clipCard", "clipWait", "clip", "saveClip", "clipHint", [""], "namboo-4cut", 90000);
-  // .one = 12-19 에 옛 「처음부터 끝까지」(프레임 모양)를 화면 하나로 다시 만든 것. 있으면 그것을 먼저
-  watch("fullCard", "fullWait", "full", "saveFull", null, [".one", ".all"], "namboo-4cut-all", 180000);
+  // 12-19 에 옛 「처음부터 끝까지」(프레임 모양)를 화면 하나로 다시 만든 것: .flow(컷 사이를 겹쳐 부드럽게) > .one. 있으면 그것을 먼저
+  watch("fullCard", "fullWait", "full", "saveFull", null, [".flow", ".one", ".all"], "namboo-4cut-all", 180000);
 })();
 </script>
 </body>
