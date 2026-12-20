@@ -36,6 +36,16 @@
   @media (min-width: 560px) { .grid { grid-template-columns: repeat(3, 1fr); } }
   .item { position: relative; padding: 0; border-radius: 8px; overflow: hidden; background: #0b1430; aspect-ratio: 1 / 3; }
   .item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .item.sel { outline: 4px solid var(--gold); outline-offset: -4px; }
+  .item .chk { position: absolute; left: 6px; top: 6px; width: 26px; height: 26px; border-radius: 50%; display: none;
+    align-items: center; justify-content: center; font-weight: 800; background: rgba(0,0,0,.6); border: 2px solid #fff; color: #fff; }
+  .picking .item .chk { display: flex; }
+  .item.sel .chk { background: var(--gold); color: var(--bg); border-color: var(--gold); }
+  .adminbar { position: sticky; bottom: 0; display: grid; gap: 8px; padding: 10px; margin: 0 -4px;
+    background: rgba(22,35,74,.96); border-top: 1px solid var(--gold2); z-index: 5; }
+  .adminbar .row2 { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .adminbar input { width: 8em; text-align: center; letter-spacing: .3em; }
+  button.danger { background: linear-gradient(#f3a899, #d9604c); color: #2a0a05; }
   .item .tag { position: absolute; left: 6px; bottom: 6px; padding: 3px 8px; border-radius: 999px; font-size: 13px;
     background: rgba(0,0,0,.65); color: var(--fg); }
   .item .vid { position: absolute; right: 6px; top: 6px; padding: 3px 8px; border-radius: 999px; font-size: 13px;
@@ -73,6 +83,27 @@
     <p class="note" id="empty" hidden>아직 올라온 사진이 없어요.<br>(계속 비어 있으면 접속 코드가 맞는지 확인하세요)<br><button type="button" class="ghost" id="recode">코드 다시 넣기</button></p>
     <p style="text-align:center"><button type="button" class="ghost" id="more" hidden>더 보기</button></p>
     <p style="text-align:center"><button type="button" class="ghost" id="reload">새로고침</button></p>
+    <p style="text-align:center"><button type="button" class="ghost" id="adminOpen">운영자: 선택 삭제</button></p>
+    <!-- 12-20 사람 지시: 운영자 PIN 으로 선택 삭제(테스트 사진 정리). 지우지 않고 휴지통(trash/)으로 옮긴다 -->
+    <div class="adminbar" id="adminBar" hidden>
+      <form class="row2" id="pinForm">
+        <input id="pin" type="password" inputmode="numeric" autocomplete="off" aria-label="운영자 PIN" placeholder="PIN">
+        <button type="submit">확인</button>
+        <button type="button" class="ghost" id="pinCancel">취소</button>
+      </form>
+      <div id="pickRow" hidden>
+        <div class="row2">
+          <span id="pickCount">0건 선택</span>
+          <button type="button" class="ghost" id="pickAll">보이는 것 모두</button>
+          <button type="button" class="ghost" id="pickNone">선택 해제</button>
+        </div>
+        <div class="row2">
+          <button type="button" class="danger" id="delGo" disabled>선택 삭제</button>
+          <button type="button" class="ghost" id="adminClose">관리 끝내기</button>
+        </div>
+      </div>
+      <p class="msg" id="adminMsg" role="status"></p>
+    </div>
   </section>
 </main>
 
@@ -217,11 +248,108 @@
         v.textContent = "영상";
         b.append(v);
       }
-      b.onclick = () => open(it);
+      const chk = document.createElement("span");
+      chk.className = "chk";
+      chk.textContent = "✓";
+      b.append(chk);
+      b.classList.toggle("sel", picked.has(it.id));
+      b.onclick = () => (adminPin ? toggle(it.id, b) : open(it));
       grid.append(b);
     }
     $("more").hidden = list.length <= shown;
   }
+
+  // ── 운영자: 선택 삭제(12-20)
+  let adminPin = "";
+  const picked = new Set();
+  const adminSay = (t) => { $("adminMsg").textContent = t; };
+  const base = () => LIST.replace(/\/list$/, "");
+  const visible = () => items.filter((i) => !day || i.day === day).slice(0, shown);
+  function toggle(id, el) {
+    if (picked.has(id)) picked.delete(id); else picked.add(id);
+    el.classList.toggle("sel", picked.has(id));
+    counted();
+  }
+  function counted() {
+    $("pickCount").textContent = `${picked.size}건 선택`;
+    $("delGo").disabled = picked.size === 0;
+    $("delGo").textContent = picked.size ? `${picked.size}건 삭제` : "선택 삭제";
+    delConfirm = false;
+  }
+  let delConfirm = false;
+  async function adminCall(path, body) {
+    const r = await fetch(`${base()}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!r.ok) throw Object.assign(new Error(String(r.status)), { status: r.status });
+    return r.json();
+  }
+  function adminEnd() {
+    adminPin = "";
+    picked.clear();
+    $("adminBar").hidden = true;
+    $("pickRow").hidden = true;
+    $("pinForm").hidden = false;
+    $("grid").classList.remove("picking");
+    $("adminOpen").hidden = false;
+    adminSay("");
+    render();
+  }
+  $("adminOpen").onclick = () => {
+    if (!LIST) { $("adminBar").hidden = false; adminSay("이 보관소에서만 지울 수 있어요."); return; }
+    $("adminBar").hidden = false;
+    $("adminOpen").hidden = true;
+    $("pin").value = "";
+    $("pin").focus();
+  };
+  $("pinCancel").onclick = adminEnd;
+  $("adminClose").onclick = adminEnd;
+  $("pinForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const pin = $("pin").value.trim();
+    if (!pin) return;
+    adminSay("확인하는 중…");
+    try {
+      await adminCall("/admin/check", { pin });
+      adminPin = pin;
+      $("pinForm").hidden = true;
+      $("pickRow").hidden = false;
+      $("grid").classList.add("picking");
+      adminSay("지울 사진을 눌러 고르세요. 지워도 휴지통에 남아 운영자가 되살릴 수 있어요.");
+      counted();
+      render();
+    } catch (err) {
+      adminSay(err.status === 401 ? "PIN 이 맞지 않아요." : "확인하지 못했어요. 인터넷을 확인해 주세요.");
+      $("pin").value = "";
+    }
+  };
+  $("pickAll").onclick = () => { for (const i of visible()) picked.add(i.id); render(); counted(); };
+  $("pickNone").onclick = () => { picked.clear(); render(); counted(); };
+  $("delGo").onclick = async () => {
+    if (!picked.size || !adminPin) return;
+    // 한 번 더 눌러야 지운다(실수로 지우지 않게)
+    if (!delConfirm) {
+      delConfirm = true;
+      $("delGo").textContent = `정말 ${picked.size}건 삭제? 한 번 더 누르세요`;
+      adminSay("휴지통으로 옮겨요. 전체 보기와 받기 링크에서는 바로 사라져요.");
+      return;
+    }
+    const ids = [...picked];
+    const keys = ids.map((id) => items.find((i) => i.id === id)?.key).filter(Boolean);
+    $("delGo").disabled = true;
+    adminSay("지우는 중…");
+    let done = 0;
+    try {
+      for (let at = 0; at < keys.length; at += 20) {
+        await adminCall("/admin/delete", { pin: adminPin, ids: keys.slice(at, at + 20) });
+        done = Math.min(keys.length, at + 20);
+      }
+      picked.clear();
+      adminSay(`${done}건을 지웠어요.`);
+      await load(false);
+    } catch (err) {
+      adminSay(`${done}건을 지우고 멈췄어요(${err.status === 401 ? "PIN 이 바뀌었어요" : "인터넷을 확인해 주세요"}). 새로고침 뒤 다시 해 주세요.`);
+    }
+    counted();
+  };
 
   // ── 한 장 보기
   let cur = null;
@@ -283,7 +411,7 @@
   if (!code && !LIST) $("codeForm").hidden = false;
   else load(false);
   // 열어 둔 동안 새 사진이 보이게 30초마다
-  setInterval(() => { if ((code || LIST) && $("sheet").hidden) load(true); }, 30000);
+  setInterval(() => { if ((code || LIST) && $("sheet").hidden && !adminPin) load(true); }, 30000);
 })();
 </script>
 </body>
